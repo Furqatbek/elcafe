@@ -5,11 +5,13 @@ import com.elcafe.modules.auth.enums.UserRole;
 import com.elcafe.modules.inventory.dto.AddStockRequest;
 import com.elcafe.modules.inventory.dto.AdjustStockRequest;
 import com.elcafe.modules.inventory.dto.IngredientRequest;
+import com.elcafe.modules.inventory.dto.IngredientResponse;
 import com.elcafe.security.UserPrincipal;
 import com.elcafe.modules.inventory.entity.Ingredient;
 import com.elcafe.modules.inventory.entity.InventoryTransaction;
 import com.elcafe.modules.inventory.repository.InventoryIngredientRepository;
 import com.elcafe.modules.inventory.repository.SupplierRepository;
+import com.elcafe.modules.inventory.service.IngredientQueryService;
 import com.elcafe.modules.inventory.service.InventoryService;
 import com.elcafe.modules.inventory.service.StockOperationService;
 import com.elcafe.modules.menu.service.ProductCostService;
@@ -61,6 +63,7 @@ class InventoryIngredientControllerTest {
     @Mock private RestaurantRepository restaurantRepository;
     @Mock private SupplierRepository supplierRepository;
     @Mock private InventoryService inventoryService;
+    @Mock private IngredientQueryService ingredientQueryService;
     @Mock private ProductCostService productCostService;
     @Mock private StockOperationService stockOperationService;
     @Mock private RestaurantAuthorizationService restaurantAuthorizationService;
@@ -68,6 +71,7 @@ class InventoryIngredientControllerTest {
 
     private Restaurant restaurant;
     private Ingredient ingredient;
+    private IngredientResponse response;
 
     @BeforeEach
     void setUp() {
@@ -97,14 +101,23 @@ class InventoryIngredientControllerTest {
                 .active(true).trackInventory(true).trackExpiry(false)
                 .version(0L).build();
         ingredient.setRestaurant(restaurant);
+
+        // The controller no longer builds responses itself: it asks the query service, which reads
+        // the ingredient back inside a transaction. What that returns is what the client must get.
+        response = IngredientResponse.builder()
+                .id(1L).restaurantId(1L).restaurantName("Test Restaurant").name("Flour").unit("kg")
+                .currentStock(new BigDecimal("100")).build();
+        when(ingredientQueryService.get(1L)).thenReturn(response);
     }
 
     @Test @DisplayName("GET / — returns ingredients for restaurant")
     void getIngredients() throws Exception {
-        when(ingredientRepository.findByRestaurant_Id(1L)).thenReturn(List.of(ingredient));
+        when(ingredientQueryService.list(1L, null)).thenReturn(List.of(response));
         mockMvc.perform(get("/api/v1/inventory/ingredients").param("restaurantId", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true));
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data[0].name").value("Flour"));
+        verify(restaurantAuthorizationService).validateRestaurantAccess(1L);
     }
 
     @Test
@@ -125,24 +138,27 @@ class InventoryIngredientControllerTest {
 
     @Test @DisplayName("GET /{id} — returns single ingredient")
     void getById() throws Exception {
-        when(ingredientRepository.findById(1L)).thenReturn(Optional.of(ingredient));
         mockMvc.perform(get("/api/v1/inventory/ingredients/1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.name").value("Flour"));
+        // Access is checked against the restaurant the ingredient belongs to.
+        verify(restaurantAuthorizationService).validateRestaurantAccess(1L);
     }
 
     @Test @DisplayName("GET /low-stock — returns low stock ingredients")
     void getLowStock() throws Exception {
-        when(ingredientRepository.findLowStockIngredients(1L)).thenReturn(List.of(ingredient));
+        when(ingredientQueryService.listLowStock(1L)).thenReturn(List.of(response));
         mockMvc.perform(get("/api/v1/inventory/ingredients/low-stock").param("restaurantId", "1"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].name").value("Flour"));
     }
 
     @Test @DisplayName("GET /reorder — returns reorder ingredients")
     void getReorder() throws Exception {
-        when(ingredientRepository.findIngredientsNeedingReorder(1L)).thenReturn(List.of(ingredient));
+        when(ingredientQueryService.listNeedingReorder(1L)).thenReturn(List.of(response));
         mockMvc.perform(get("/api/v1/inventory/ingredients/reorder").param("restaurantId", "1"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].name").value("Flour"));
     }
 
     @Test @DisplayName("POST / — creates ingredient")
@@ -162,7 +178,8 @@ class InventoryIngredientControllerTest {
         mockMvc.perform(post("/api/v1/inventory/ingredients")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.restaurantName").value("Test Restaurant"));
     }
 
     @Test @DisplayName("PUT /{id} — updates ingredient")
@@ -264,7 +281,8 @@ class InventoryIngredientControllerTest {
         mockMvc.perform(post("/api/v1/inventory/ingredients/1/add-stock")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.restaurantName").value("Test Restaurant"));
         verify(inventoryService).addStock(eq(1L), eq(new BigDecimal("50")), eq("Received delivery"), anyString());
     }
 
@@ -277,7 +295,8 @@ class InventoryIngredientControllerTest {
         mockMvc.perform(post("/api/v1/inventory/ingredients/1/adjust-stock")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.restaurantName").value("Test Restaurant"));
         verify(inventoryService).adjustStock(eq(1L), eq(new BigDecimal("90")), eq("Physical count correction"), anyString());
     }
 

@@ -17,6 +17,7 @@ import com.elcafe.modules.inventory.entity.InventoryTransaction;
 import com.elcafe.modules.inventory.entity.Supplier;
 import com.elcafe.modules.inventory.repository.InventoryIngredientRepository;
 import com.elcafe.modules.inventory.repository.SupplierRepository;
+import com.elcafe.modules.inventory.service.IngredientQueryService;
 import com.elcafe.modules.inventory.service.InventoryService;
 import com.elcafe.modules.inventory.service.StockOperationService;
 import com.elcafe.modules.inventory.service.StockOperationService.StockReconciliationResult;
@@ -35,7 +36,6 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Slf4j
 @RestController
@@ -49,6 +49,8 @@ public class InventoryIngredientController {
     private final RestaurantRepository restaurantRepository;
     private final SupplierRepository supplierRepository;
     private final InventoryService inventoryService;
+    // Responses are built by this service, inside a transaction: see its class comment for why.
+    private final IngredientQueryService ingredientQueryService;
     private final ProductCostService productCostService;
     private final StockOperationService stockOperationService;
     private final RestaurantAuthorizationService restaurantAuthorizationService;
@@ -62,30 +64,20 @@ public class InventoryIngredientController {
         restaurantAuthorizationService.validateRestaurantAccess(restaurantId);
         log.info("Fetching ingredients for restaurant: {}, category: {}", restaurantId, categoryId);
 
-        List<Ingredient> ingredients;
-        if (categoryId != null) {
-            ingredients = ingredientRepository.findByRestaurantIdAndCategoryId(restaurantId, categoryId);
-        } else {
-            ingredients = ingredientRepository.findByRestaurant_Id(restaurantId);
-        }
-        List<IngredientResponse> responses = ingredients.stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(ApiResponse.success("Ingredients retrieved successfully", responses));
+        return ResponseEntity.ok(ApiResponse.success("Ingredients retrieved successfully",
+                ingredientQueryService.list(restaurantId, categoryId)));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<IngredientResponse>> getIngredientById(@PathVariable Long id) {
         log.info("Fetching ingredient: {}", id);
 
-        Ingredient ingredient = ingredientRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Ingredient not found with id: " + id));
+        IngredientResponse ingredient = ingredientQueryService.get(id);
 
         // Validate restaurant access - prevents IDOR
-        restaurantAuthorizationService.validateRestaurantAccess(ingredient.getRestaurant().getId());
+        restaurantAuthorizationService.validateRestaurantAccess(ingredient.getRestaurantId());
 
-        return ResponseEntity.ok(ApiResponse.success("Ingredient retrieved successfully", mapToResponse(ingredient)));
+        return ResponseEntity.ok(ApiResponse.success("Ingredient retrieved successfully", ingredient));
     }
 
     @GetMapping("/low-stock")
@@ -95,12 +87,8 @@ public class InventoryIngredientController {
         restaurantAuthorizationService.validateRestaurantAccess(restaurantId);
         log.info("Fetching low stock ingredients for restaurant: {}", restaurantId);
 
-        List<Ingredient> ingredients = ingredientRepository.findLowStockIngredients(restaurantId);
-        List<IngredientResponse> responses = ingredients.stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(ApiResponse.success("Low stock ingredients retrieved successfully", responses));
+        return ResponseEntity.ok(ApiResponse.success("Low stock ingredients retrieved successfully",
+                ingredientQueryService.listLowStock(restaurantId)));
     }
 
     @GetMapping("/reorder")
@@ -110,12 +98,8 @@ public class InventoryIngredientController {
         restaurantAuthorizationService.validateRestaurantAccess(restaurantId);
         log.info("Fetching reorder ingredients for restaurant: {}", restaurantId);
 
-        List<Ingredient> ingredients = ingredientRepository.findIngredientsNeedingReorder(restaurantId);
-        List<IngredientResponse> responses = ingredients.stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(ApiResponse.success("Reorder ingredients retrieved successfully", responses));
+        return ResponseEntity.ok(ApiResponse.success("Reorder ingredients retrieved successfully",
+                ingredientQueryService.listNeedingReorder(restaurantId)));
     }
 
     @PostMapping
@@ -214,15 +198,13 @@ public class InventoryIngredientController {
 
             purchaseOrderService.createAndFinalize(
                     po, List.of(item), "CASH", java.time.LocalDate.now(), performedBy);
-
-            // Reload so the response reflects the stock + WAC the
-            // receive flow just wrote.
-            savedIngredient = ingredientRepository.findById(savedIngredient.getId())
-                    .orElse(savedIngredient);
         }
 
+        // Read back rather than mapped from what was saved, so the response
+        // reflects the stock + WAC the receive flow just wrote.
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success("Ingredient created successfully", mapToResponse(savedIngredient)));
+                .body(ApiResponse.success("Ingredient created successfully",
+                        ingredientQueryService.get(savedIngredient.getId())));
     }
 
     @PutMapping("/{id}")
@@ -264,12 +246,12 @@ public class InventoryIngredientController {
         ingredient.setDefaultShelfLifeDays(request.getDefaultShelfLifeDays());
         ingredient.setExpiryAlertDays(request.getExpiryAlertDays());
 
-        Ingredient updatedIngredient = ingredientRepository.save(ingredient);
+        ingredientRepository.save(ingredient);
 
         // Recalculate cost for all products using this ingredient
         productCostService.recalculateProductsUsingIngredient(id);
 
-        return ResponseEntity.ok(ApiResponse.success("Ingredient updated successfully", mapToResponse(updatedIngredient)));
+        return ResponseEntity.ok(ApiResponse.success("Ingredient updated successfully", ingredientQueryService.get(id)));
     }
 
     @DeleteMapping("/{id}")
@@ -310,11 +292,7 @@ public class InventoryIngredientController {
                 performedBy
         );
 
-        // Reload ingredient after stock update
-        ingredient = ingredientRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Ingredient not found with id: " + id));
-
-        return ResponseEntity.ok(ApiResponse.success("Stock added successfully", mapToResponse(ingredient)));
+        return ResponseEntity.ok(ApiResponse.success("Stock added successfully", ingredientQueryService.get(id)));
     }
 
     /**
@@ -347,11 +325,7 @@ public class InventoryIngredientController {
                 performedBy
         );
 
-        // Reload ingredient after stock update
-        ingredient = ingredientRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Ingredient not found with id: " + id));
-
-        return ResponseEntity.ok(ApiResponse.success("Stock adjusted successfully", mapToResponse(ingredient)));
+        return ResponseEntity.ok(ApiResponse.success("Stock adjusted successfully", ingredientQueryService.get(id)));
     }
 
     @GetMapping("/{id}/transactions")
@@ -412,36 +386,5 @@ public class InventoryIngredientController {
                 : String.format("Found %d ingredient(s) with stock discrepancies", discrepancies.size());
 
         return ResponseEntity.ok(ApiResponse.success(message, discrepancies));
-    }
-
-    private IngredientResponse mapToResponse(Ingredient ingredient) {
-        Supplier supplierEntity = ingredient.getSupplierEntity();
-        com.elcafe.modules.inventory.entity.IngredientCategory cat = ingredient.getCategory();
-        return IngredientResponse.builder()
-                .id(ingredient.getId())
-                .restaurantId(ingredient.getRestaurant().getId())
-                .restaurantName(ingredient.getRestaurant().getName())
-                .categoryId(cat != null ? cat.getId() : null)
-                .categoryName(cat != null ? cat.getName() : null)
-                .name(ingredient.getName())
-                .description(ingredient.getDescription())
-                .unit(ingredient.getUnit())
-                .currentStock(ingredient.getCurrentStock())
-                .minimumStock(ingredient.getMinimumStock())
-                .reorderLevel(ingredient.getReorderLevel())
-                .reorderQuantity(ingredient.getReorderQuantity())
-                .costPerUnit(ingredient.getCostPerUnit())
-                .supplier(ingredient.getSupplier())
-                .supplierId(supplierEntity != null ? supplierEntity.getId() : null)
-                .supplierName(supplierEntity != null ? supplierEntity.getName() : ingredient.getSupplier())
-                .sku(ingredient.getSku())
-                .active(ingredient.getActive())
-                .trackInventory(ingredient.getTrackInventory())
-                .trackExpiry(ingredient.getTrackExpiry())
-                .defaultShelfLifeDays(ingredient.getDefaultShelfLifeDays())
-                .expiryAlertDays(ingredient.getExpiryAlertDays())
-                .createdAt(ingredient.getCreatedAt())
-                .updatedAt(ingredient.getUpdatedAt())
-                .build();
     }
 }
