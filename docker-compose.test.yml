@@ -1,0 +1,175 @@
+# Throwaway test stack. Runs this branch in isolation so it can be tried out
+# before anything is deployed.
+#
+#   docker compose -f docker-compose.test.yml up -d --build
+#   ./scripts/test-stack-smoke.sh          # checks the branch's behaviour
+#   docker compose -f docker-compose.test.yml down -v   # deletes the test data
+#
+# This is deliberately NOT an override of docker-compose.yml. That file pins
+# container_name and bind-mounts ./data/postgres, which is the production
+# database directory on the server; Compose merges volume lists rather than
+# replacing them, so an override cannot detach that mount. A standalone file
+# can, and this one does: the database here is a named volume that holds
+# nothing until you put something in it.
+#
+# Everything is renamed and re-ported, so this can run next to the production
+# stack on the same host:
+#
+#   project      elcafe-test          (vs the default from the directory name)
+#   containers   elcafe-test-*        (vs elcafe-*)
+#   database     test_postgres volume (vs ./data/postgres)
+#   web          127.0.0.1:8088       (vs 80/443)
+#   backend      127.0.0.1:8081       (vs 8080)
+#   postgres     127.0.0.1:5433       (vs 5432)
+#   redis        127.0.0.1:6380       (vs 6379)
+#
+# Ports are bound to 127.0.0.1 only. On a server this stack is reachable over
+# an SSH tunnel and not from the internet, which matters because the JWT secret
+# below is a known string and there is no TLS:
+#
+#   ssh -L 8088:127.0.0.1:8088 root@<host>     then open http://localhost:8088/admin
+#
+# A fresh database runs every Flyway migration from V1, which also seeds the
+# admin user. To test against real data instead, restore a dump after the stack
+# is up (it never touches the production database):
+#
+#   gunzip -c ./backups/daily/<file>.sql.gz \
+#     | docker exec -i elcafe-test-db psql -U elcafe_test -d elcafe_test
+
+name: elcafe-test
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: elcafe-test-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: elcafe_test
+      POSTGRES_USER: elcafe_test
+      # Test-only credential. This database is a throwaway volume reachable
+      # on loopback only; do not reuse this value anywhere real.
+      POSTGRES_PASSWORD: elcafe_test
+      TZ: Asia/Tashkent
+      PGTZ: Asia/Tashkent
+    volumes:
+      - test_postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+    networks:
+      - elcafe-test-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U elcafe_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    # --save "" keeps Redis in memory only. A test stack has no cache worth
+    # persisting, and an unreadable dump.rdb is one less way for the stack to
+    # refuse to start.
+    command: ["redis-server", "--save", ""]
+    container_name: elcafe-test-redis
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Tashkent
+    ports:
+      - "127.0.0.1:6380:6379"
+    networks:
+      - elcafe-test-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: elcafe-test-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      # service_started, not service_healthy: in production a sulking Redis
+      # has twice been enough to block the whole stack from coming up. The app
+      # treats Redis as a cache, so let it start and degrade instead.
+      redis:
+        condition: service_started
+    environment:
+      TZ: Asia/Tashkent
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/elcafe_test
+      SPRING_DATASOURCE_USERNAME: elcafe_test
+      SPRING_DATASOURCE_PASSWORD: elcafe_test
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      # Test-only secret, so tokens minted here are worthless elsewhere.
+      JWT_SECRET: test_only_jwt_secret_not_used_anywhere_real_0123456789
+      CORS_ORIGINS: "*"
+      # Hard off. A restored production dump carries live bot tokens in
+      # owner_telegram_bot_config / telegram_bot_config, and a second poller on
+      # the same token makes both sides fail with "409 Conflict: terminated by
+      # other getUpdates request" — which would break the real bot while you
+      # test.
+      TELEGRAM_OWNER_BOT_ENABLED: "false"
+      TELEGRAM_BOT_ENABLED: "false"
+      SELFSERVICE_BASE_URL: http://localhost:8088/order
+      FILE_BASE_URL: http://localhost:8088/uploads
+    ports:
+      - "127.0.0.1:8081:8080"
+    networks:
+      - elcafe-test-network
+    volumes:
+      - test_uploads:/app/uploads
+      - test_logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 60s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api/v1
+    container_name: elcafe-test-frontend
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Tashkent
+    depends_on:
+      - backend
+    networks:
+      - elcafe-test-network
+
+  nginx-proxy:
+    image: nginx:alpine
+    container_name: elcafe-test-nginx
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Tashkent
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "127.0.0.1:8088:80"
+    networks:
+      - elcafe-test-network
+    volumes:
+      # The local config, which proxies by service name and carries no SSL and
+      # no ACME block. /etc/letsencrypt and /var/www/certbot are deliberately
+      # not mounted: this stack has no business reading the real certificates.
+      - ./nginx-proxy/nginx-local.conf:/etc/nginx/conf.d/default.conf:ro
+
+networks:
+  elcafe-test-network:
+    driver: bridge
+
+volumes:
+  test_postgres:
+  test_uploads:
+  test_logs:

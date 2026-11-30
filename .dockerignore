@@ -10,3 +10,18 @@ mvnw.cmd
 *.iml
 .vscode/
 *.log
+
+# Runtime data directories. These do not exist in a fresh clone but do on the
+# server, where ./data/postgres IS the live database directory and ./backups
+# holds its dumps. Everything in the build context is uploaded to the Docker
+# daemon before the build starts, so without these a build on the server ships
+# the whole database to the daemon and takes minutes doing nothing useful.
+data/
+backups/
+logs/
+uploads/
+
+# Never needed in the backend image, and large.
+node_modules/
+frontend/node_modules/
+frontend/dist/
