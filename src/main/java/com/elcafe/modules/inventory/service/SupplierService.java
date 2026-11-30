@@ -24,6 +24,10 @@ public class SupplierService {
     private final SupplierRepository supplierRepository;
     private final RestaurantRepository restaurantRepository;
 
+    // The reads are transactional for the sake of the mapping, not the query: a supplier's response
+    // names its restaurant, which is loaded lazily, and with open-in-view off there is no session to
+    // load it with once the repository call has returned. Without this every read here failed.
+    @Transactional(readOnly = true)
     public List<SupplierResponse> getAllByRestaurant(Long restaurantId) {
         return supplierRepository.findByRestaurant_IdOrderByNameAsc(restaurantId)
                 .stream()
@@ -31,6 +35,7 @@ public class SupplierService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public List<SupplierResponse> getActiveByRestaurant(Long restaurantId) {
         return supplierRepository.findByRestaurant_IdAndActiveTrueOrderByNameAsc(restaurantId)
                 .stream()
@@ -38,6 +43,7 @@ public class SupplierService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public SupplierResponse getById(Long id) {
         Supplier supplier = supplierRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Supplier not found: " + id));
