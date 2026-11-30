@@ -1,8 +1,9 @@
 package com.elcafe.modules.financial.controller;
 
 import com.elcafe.common.security.service.RestaurantAuthorizationService;
-import com.elcafe.modules.financial.entity.Expense;
+import com.elcafe.modules.financial.dto.ExpenseResponse;
 import com.elcafe.modules.financial.repository.AccountRepository;
+import com.elcafe.modules.financial.service.ExpenseQueryService;
 import com.elcafe.modules.financial.service.ExpenseService;
 import com.elcafe.modules.restaurant.repository.RestaurantRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,7 +19,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.math.BigDecimal;
 import java.util.List;
 
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -28,6 +28,7 @@ class ExpenseControllerTest {
 
     private MockMvc mockMvc;
     @Mock private ExpenseService expenseService;
+    @Mock private ExpenseQueryService expenseQueryService;
     @Mock private RestaurantRepository restaurantRepository;
     @Mock private AccountRepository accountRepository;
     @Mock private RestaurantAuthorizationService restaurantAuthorizationService;
@@ -39,16 +40,15 @@ class ExpenseControllerTest {
     }
 
     @Test @DisplayName("GET / returns expenses") void getAll() throws Exception {
-        when(expenseService.getExpensesByRestaurant(1L)).thenReturn(List.of());
+        when(expenseQueryService.list(1L, null, null)).thenReturn(List.of());
         mockMvc.perform(get("/api/v1/financial/expenses").param("restaurantId", "1")).andExpect(status().isOk());
     }
     @Test @DisplayName("GET /{id}") void getById() throws Exception {
-        when(expenseService.getExpenseById(1L)).thenReturn(Expense.builder().id(1L).amount(BigDecimal.ZERO)
-                .restaurant(com.elcafe.modules.waiter.helper.TestDataFactory.createRestaurant()).build());
+        when(expenseQueryService.get(1L)).thenReturn(ExpenseResponse.builder().id(1L).amount(BigDecimal.ZERO).build());
         mockMvc.perform(get("/api/v1/financial/expenses/1")).andExpect(status().isOk());
     }
     @Test @DisplayName("GET /unpaid") void getUnpaid() throws Exception {
-        when(expenseService.getUnpaidExpenses(1L)).thenReturn(List.of());
+        when(expenseQueryService.listUnpaid(1L)).thenReturn(List.of());
         mockMvc.perform(get("/api/v1/financial/expenses/unpaid").param("restaurantId", "1")).andExpect(status().isOk());
     }
 }

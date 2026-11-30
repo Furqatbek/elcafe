@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -92,4 +93,7 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long> {
     List<Object[]> getExpensesByCategory(Long restaurantId, LocalDate startDate, LocalDate endDate);
 
     Optional<Expense> findByPurchaseOrderId(Long purchaseOrderId);
+
+    /** The expenses linked to a set of purchase orders, in one query instead of one per order. */
+    List<Expense> findByPurchaseOrderIdIn(Collection<Long> purchaseOrderIds);
 }

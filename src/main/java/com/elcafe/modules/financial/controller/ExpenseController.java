@@ -9,6 +9,7 @@ import com.elcafe.modules.financial.dto.ExpenseResponse;
 import com.elcafe.modules.financial.entity.Account;
 import com.elcafe.modules.financial.entity.Expense;
 import com.elcafe.modules.financial.repository.AccountRepository;
+import com.elcafe.modules.financial.service.ExpenseQueryService;
 import com.elcafe.modules.financial.service.ExpenseService;
 import com.elcafe.modules.order.service.IdempotencyService;
 import com.elcafe.modules.restaurant.entity.Restaurant;
@@ -30,7 +31,6 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Slf4j
 @RestController
@@ -40,6 +40,7 @@ public class ExpenseController {
 
     private final RestaurantAuthorizationService restaurantAuthorizationService;
     private final ExpenseService expenseService;
+    private final ExpenseQueryService expenseQueryService;
     private final RestaurantRepository restaurantRepository;
     private final AccountRepository accountRepository;
     private final com.elcafe.modules.pos.shift.service.ShiftEnforcementService shiftEnforcementService;
@@ -159,7 +160,7 @@ public class ExpenseController {
                 .attachmentUrl(request.getAttachmentUrl())
                 .build();
 
-        return mapToResponse(expenseService.createExpense(expense));
+        return expenseQueryService.get(expenseService.createExpense(expense).getId());
     }
 
     /**
@@ -208,18 +209,8 @@ public class ExpenseController {
         log.info("Getting expenses for restaurant: {}", restaurantId);
         restaurantAuthorizationService.checkAccess(restaurantId);
 
-        List<Expense> expenses;
-        if (startDate != null && endDate != null) {
-            expenses = expenseService.getExpensesByDateRange(restaurantId, startDate, endDate);
-        } else {
-            expenses = expenseService.getExpensesByRestaurant(restaurantId);
-        }
-
-        List<ExpenseResponse> responses = expenses.stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(ApiResponse.success("Expenses retrieved successfully", responses));
+        return ResponseEntity.ok(ApiResponse.success("Expenses retrieved successfully",
+                expenseQueryService.list(restaurantId, startDate, endDate)));
     }
 
     @GetMapping("/{id}")
@@ -227,8 +218,7 @@ public class ExpenseController {
     public ResponseEntity<ApiResponse<ExpenseResponse>> getExpenseById(@PathVariable Long id) {
         log.info("Getting expense: {}", id);
 
-        Expense expense = expenseService.getExpenseById(id);
-        return ResponseEntity.ok(ApiResponse.success("Expense retrieved successfully", mapToResponse(expense)));
+        return ResponseEntity.ok(ApiResponse.success("Expense retrieved successfully", expenseQueryService.get(id)));
     }
 
     @GetMapping("/unpaid")
@@ -238,12 +228,8 @@ public class ExpenseController {
         log.info("Getting unpaid expenses for restaurant: {}", restaurantId);
         restaurantAuthorizationService.checkAccess(restaurantId);
 
-        List<Expense> expenses = expenseService.getUnpaidExpenses(restaurantId);
-        List<ExpenseResponse> responses = expenses.stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(ApiResponse.success("Unpaid expenses retrieved successfully", responses));
+        return ResponseEntity.ok(ApiResponse.success("Unpaid expenses retrieved successfully",
+                expenseQueryService.listUnpaid(restaurantId)));
     }
 
     @PostMapping("/{id}/approve")
@@ -253,8 +239,8 @@ public class ExpenseController {
             @RequestParam String approvedBy) {
         log.info("Approving expense: {}", id);
 
-        Expense expense = expenseService.approveExpense(id, approvedBy);
-        return ResponseEntity.ok(ApiResponse.success("Expense approved successfully", mapToResponse(expense)));
+        expenseService.approveExpense(id, approvedBy);
+        return ResponseEntity.ok(ApiResponse.success("Expense approved successfully", expenseQueryService.get(id)));
     }
 
     @PostMapping("/{id}/pay")
@@ -265,8 +251,8 @@ public class ExpenseController {
             @RequestParam String recordedBy) {
         log.info("Recording payment for expense: {}", id);
 
-        Expense expense = expenseService.recordPayment(id, paymentDate, recordedBy);
-        return ResponseEntity.ok(ApiResponse.success("Payment recorded successfully", mapToResponse(expense)));
+        expenseService.recordPayment(id, paymentDate, recordedBy);
+        return ResponseEntity.ok(ApiResponse.success("Payment recorded successfully", expenseQueryService.get(id)));
     }
 
     @DeleteMapping("/{id}")
@@ -278,38 +264,5 @@ public class ExpenseController {
         String deletedBy = auth != null ? auth.getName() : "SYSTEM";
         expenseService.deleteExpense(id, deletedBy);
         return ResponseEntity.ok(ApiResponse.success("Expense soft deleted successfully", null));
-    }
-
-    private ExpenseResponse mapToResponse(Expense expense) {
-        return ExpenseResponse.builder()
-                .id(expense.getId())
-                .restaurantId(expense.getRestaurant().getId())
-                .restaurantName(expense.getRestaurant().getName())
-                .accountId(expense.getAccount() != null ? expense.getAccount().getId() : null)
-                .accountName(expense.getAccount() != null ? expense.getAccount().getName() : null)
-                .expenseNumber(expense.getExpenseNumber())
-                .expenseDate(expense.getExpenseDate())
-                .category(expense.getCategory())
-                .description(expense.getDescription())
-                .vendor(expense.getVendor())
-                .amount(expense.getAmount())
-                .taxAmount(expense.getTaxAmount())
-                .totalAmount(expense.getTotalAmount())
-                .paymentMethod(expense.getPaymentMethod())
-                .paymentStatus(expense.getPaymentStatus())
-                .paymentDate(expense.getPaymentDate())
-                .referenceNumber(expense.getReferenceNumber())
-                .notes(expense.getNotes())
-                .recurring(expense.getRecurring())
-                .recurringPeriod(expense.getRecurringPeriod())
-                .attachmentUrl(expense.getAttachmentUrl())
-                .createdBy(expense.getCreatedBy())
-                .approvedBy(expense.getApprovedBy())
-                .approvedAt(expense.getApprovedAt())
-                .createdAt(expense.getCreatedAt())
-                .updatedAt(expense.getUpdatedAt())
-                .employeeShiftId(expense.getEmployeeShift() != null ? expense.getEmployeeShift().getId() : null)
-                .paidFromShiftDrawer(expense.getPaidFromShiftDrawer())
-                .build();
     }
 }
