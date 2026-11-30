@@ -2,6 +2,8 @@ package com.elcafe.modules.demo;
 
 import com.elcafe.modules.auth.enums.UserRole;
 import com.elcafe.modules.auth.repository.UserRepository;
+import com.elcafe.modules.billing.entity.SubscriptionPlan;
+import com.elcafe.modules.billing.repository.SubscriptionPlanRepository;
 import com.elcafe.modules.inventory.repository.InventoryIngredientRepository;
 import com.elcafe.modules.inventory.repository.InventoryProductIngredientRepository;
 import com.elcafe.modules.menu.enums.ProductStatus;
@@ -13,7 +15,11 @@ import com.elcafe.modules.restaurant.repository.RestaurantRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.core.annotation.Order;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
@@ -36,7 +42,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 class DemoDataSeederTest {
 
+    /**
+     * The plan catalogue, which on a real deployment the migrations have created before anything
+     * runs. Tests build their schema from the entities instead, so the plans have to be put there —
+     * and before the seeder, which is ordered at 100.
+     */
+    @TestConfiguration
+    static class PlansAsMigrationsLeaveThem {
+        @Bean
+        @Order(1)
+        ApplicationRunner planCatalogue(SubscriptionPlanRepository plans) {
+            return args -> {
+                for (String code : new String[]{"start", "advance", "pro"}) {
+                    plans.save(SubscriptionPlan.builder().code(code).name(code).build());
+                }
+            };
+        }
+    }
+
     @Autowired private DemoDataSeeder seeder;
+    @Autowired private SubscriptionPlanRepository planRepository;
     @Autowired private RestaurantRepository restaurantRepository;
     @Autowired private ProductRepository productRepository;
     @Autowired private InventoryIngredientRepository ingredientRepository;
@@ -61,6 +86,23 @@ class DemoDataSeederTest {
                     assertThat(product.getStatus()).isEqualTo(ProductStatus.LIVE);
                     assertThat(product.getInStock()).isTrue();
                 });
+    }
+
+    @Test
+    @DisplayName("the venue is on the top plan with no end date, so the demo can start and never lapses")
+    void seedsAVenueOnAPlanThatDoesNotLapse() {
+        var venue = restaurantRepository.findAll().stream()
+                .filter(restaurant -> "Qahvoon Demo".equals(restaurant.getName()))
+                .findFirst().orElseThrow();
+
+        // The database requires a plan on every restaurant. Without one the demo box does not come
+        // up with an odd-looking venue — it does not come up at all.
+        assertThat(venue.getPlan()).isNotNull();
+        assertThat(venue.getPlan().getId()).isEqualTo(planRepository.findByCode("pro").orElseThrow().getId());
+
+        // A trial would turn the venue read-only when it ran out, in front of whoever was watching.
+        assertThat(venue.getPlanExpiresAt()).isNull();
+        assertThat(venue.getIsTrial()).isFalse();
     }
 
     @Test

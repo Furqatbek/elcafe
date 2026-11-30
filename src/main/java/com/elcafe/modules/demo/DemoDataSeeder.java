@@ -3,6 +3,8 @@ package com.elcafe.modules.demo;
 import com.elcafe.modules.auth.entity.User;
 import com.elcafe.modules.auth.enums.UserRole;
 import com.elcafe.modules.auth.repository.UserRepository;
+import com.elcafe.modules.billing.entity.SubscriptionPlan;
+import com.elcafe.modules.billing.repository.SubscriptionPlanRepository;
 import com.elcafe.modules.inventory.entity.Ingredient;
 import com.elcafe.modules.inventory.entity.ProductIngredient;
 import com.elcafe.modules.inventory.repository.InventoryIngredientRepository;
@@ -33,6 +35,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -65,8 +68,11 @@ public class DemoDataSeeder implements ApplicationRunner {
     /** The seeder's own marker. Finding this venue means the demo is already seeded. */
     private static final String DEMO_RESTAURANT = "Qahvoon Demo";
     private static final String DEMO_ADMIN_EMAIL = "demo@restos.uz";
+    /** The top tier: a demo exists to show everything, not to show an upgrade prompt. */
+    private static final String DEMO_PLAN = "pro";
 
     private final RestaurantRepository restaurantRepository;
+    private final SubscriptionPlanRepository planRepository;
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
     private final ProductVariantRepository productVariantRepository;
@@ -95,7 +101,24 @@ public class DemoDataSeeder implements ApplicationRunner {
         log.info("Demo data seeded for restaurant {} ({}).", restaurant.getName(), restaurant.getId());
     }
 
+    /**
+     * The venue, on a plan.
+     *
+     * <p>The plan is not optional: the database has required one on every restaurant since the
+     * subscription tiers went in, so a venue saved without it stops the application at boot — on the
+     * demo box, the first time anybody tries to start it. The tests ran on a schema generated from
+     * the entities, where that column is nullable, which is how this shipped without one.
+     *
+     * <p>Not the trial a newly registered venue gets, either. A trial lapses, and a lapsed plan turns
+     * the venue read-only: the demo would work for two weeks and then quietly stop taking orders in
+     * front of whoever was being shown it. So: the top tier, with no end date.
+     */
     private Restaurant seedRestaurant() {
+        SubscriptionPlan plan = planRepository.findByCode(DEMO_PLAN)
+                .orElseThrow(() -> new IllegalStateException(
+                        "The demo venue needs the '" + DEMO_PLAN + "' subscription plan, and there is none. "
+                                + "The plans are created by the database migrations — has Flyway run?"));
+
         return restaurantRepository.save(Restaurant.builder()
                 .name(DEMO_RESTAURANT)
                 .address("1 Amir Temur, Tashkent")
@@ -103,6 +126,10 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .active(true)
                 .acceptingOrders(true)
                 .deliveryFee(new BigDecimal("10000"))
+                .plan(plan)
+                .planStartedAt(LocalDateTime.now())
+                .planExpiresAt(null)
+                .isTrial(false)
                 .build());
     }
 
