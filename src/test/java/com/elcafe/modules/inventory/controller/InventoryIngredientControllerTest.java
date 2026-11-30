@@ -44,6 +44,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -210,6 +211,40 @@ class InventoryIngredientControllerTest {
         verify(ingredientRepository).save(captor.capture());
         assertEquals(0, new BigDecimal("100").compareTo(captor.getValue().getCurrentStock()),
                 "PUT must not overwrite currentStock — stock should remain 100 even though request sent 999");
+    }
+
+    @Test @DisplayName("PUT /{id} — accepts an edit that does not carry the stock, which is how the inventory screen sends it")
+    void update_withoutCurrentStock() throws Exception {
+        IngredientRequest request = IngredientRequest.builder()
+                .restaurantId(1L).name("Updated Flour").unit("kg")
+                .minimumStock(BigDecimal.TEN).reorderLevel(new BigDecimal("20"))
+                .active(true).trackInventory(true).trackExpiry(false).build();
+        when(ingredientRepository.findById(1L)).thenReturn(Optional.of(ingredient));
+        when(ingredientRepository.save(any(Ingredient.class))).thenAnswer(i -> i.getArgument(0));
+
+        mockMvc.perform(put("/api/v1/inventory/ingredients/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<Ingredient> captor = ArgumentCaptor.forClass(Ingredient.class);
+        verify(ingredientRepository).save(captor.capture());
+        assertEquals("Updated Flour", captor.getValue().getName());
+        assertEquals(0, new BigDecimal("100").compareTo(captor.getValue().getCurrentStock()),
+                "an edit leaves the stock where it was");
+    }
+
+    @Test @DisplayName("POST / — still refuses a new ingredient that does not say how much of it there is")
+    void create_withoutCurrentStock() throws Exception {
+        IngredientRequest request = IngredientRequest.builder()
+                .restaurantId(1L).name("Flour").unit("kg")
+                .minimumStock(BigDecimal.TEN).reorderLevel(new BigDecimal("20")).build();
+
+        mockMvc.perform(post("/api/v1/inventory/ingredients")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+        verify(ingredientRepository, never()).save(any(Ingredient.class));
     }
 
     @Test @DisplayName("DELETE /{id} — deletes ingredient")

@@ -16,6 +16,10 @@ import java.math.BigDecimal;
 @AllArgsConstructor
 public class IngredientRequest {
 
+    /** Checked only when an ingredient is created, on top of what every request has to satisfy. */
+    public interface OnCreate {
+    }
+
     @NotNull(message = "Restaurant ID is required")
     private Long restaurantId;
 
@@ -29,7 +33,10 @@ public class IngredientRequest {
     @NotBlank(message = "Unit is required")
     private String unit;
 
-    @NotNull(message = "Current stock is required")
+    // Required when the ingredient is created, not when it is edited. An edit never changes the
+    // stock — that is what adding and adjusting stock are for — so the inventory screen does not
+    // send it, and demanding it here turned every edit away.
+    @NotNull(message = "Current stock is required", groups = OnCreate.class)
     @PositiveOrZero(message = "Current stock must be zero or positive")
     private BigDecimal currentStock;
 

@@ -24,12 +24,14 @@ import com.elcafe.modules.menu.service.ProductCostService;
 import com.elcafe.modules.restaurant.entity.Restaurant;
 import com.elcafe.modules.restaurant.repository.RestaurantRepository;
 import jakarta.validation.Valid;
+import jakarta.validation.groups.Default;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -118,7 +120,7 @@ public class InventoryIngredientController {
 
     @PostMapping
     public ResponseEntity<ApiResponse<IngredientResponse>> createIngredient(
-            @Valid @RequestBody IngredientRequest request,
+            @Validated({Default.class, IngredientRequest.OnCreate.class}) @RequestBody IngredientRequest request,
             @AuthenticationPrincipal UserPrincipal currentUser) {
         // Validate restaurant access - prevents IDOR
         restaurantAuthorizationService.validateRestaurantAccess(request.getRestaurantId());
