@@ -1614,7 +1614,13 @@
       "edit": "Edit",
       "delete": "Delete",
       "save": "Save",
-      "saving": "Saving..."
+      "saving": "Saving...",
+      "clearFilters": "Clear filters",
+      "dateFrom": "From",
+      "dateTo": "To",
+      "allPaymentStatuses": "All payment statuses",
+      "allSuppliers": "All suppliers",
+      "search": "Search"
     },
     "purchaseOrders": {
       "title": "Purchase Orders",
@@ -1745,6 +1751,7 @@
       "statuses": {
         "UNPAID": "Unpaid",
         "PAID": "Paid",
+        "PARTIALLY_PAID": "Partially paid",
         "OVERDUE": "Overdue"
       },
       "messages": {
@@ -1763,7 +1770,16 @@
         "PAID": "Paid",
         "PARTIALLY_PAID": "Partially paid"
       },
-      "managedInPayroll": "Managed in Payroll"
+      "managedInPayroll": "Managed in Payroll",
+      "allPaymentMethods": "All payment methods",
+      "allSources": "All sources",
+      "sources": {
+        "MANUAL": "Entered by hand",
+        "PURCHASE_ORDER": "From purchase order",
+        "PAYROLL": "Payroll"
+      },
+      "minAmount": "Min amount",
+      "maxAmount": "Max amount"
     },
     "reports": {
       "title": "Financial Reports",
@@ -5217,5 +5233,13 @@
       "addOns": "Add-ons",
       "notes": "Notes"
     }
+  },
+  "pagination": {
+    "showing": "Showing {{first}}–{{last}} of {{total}}",
+    "perPage": "Per page",
+    "first": "First page",
+    "previous": "Previous page",
+    "next": "Next page",
+    "last": "Last page"
   }
 }

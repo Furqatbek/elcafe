@@ -1,5 +1,6 @@
 package com.elcafe.modules.financial.controller;
 
+import com.elcafe.exception.BadRequestException;
 import com.elcafe.modules.financial.dto.*;
 import com.elcafe.modules.financial.entity.Expense;
 import com.elcafe.modules.financial.entity.PurchaseOrder;
@@ -16,12 +17,15 @@ import com.elcafe.utils.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -140,17 +144,65 @@ public class PurchaseOrderController {
                 .body(ApiResponse.success("Purchase order created successfully", mapToResponse(createdPo)));
     }
 
+    /**
+     * List purchase orders, optionally filtered and paged.
+     *
+     * Paging is opt-in, the same way it is on /financial/expenses: send page or
+     * size and the body is a Page (content, totalElements, totalPages, number,
+     * size); send neither and it is the plain list it has always been, which is
+     * what the mobile app reads. Filters work in both shapes. A call with no
+     * filter and no paging takes exactly the old path, ordering included.
+     */
     @GetMapping
-    public ResponseEntity<ApiResponse<List<PurchaseOrderResponse>>> getPurchaseOrders(
-            @RequestParam Long restaurantId) {
+    public ResponseEntity<ApiResponse<?>> getPurchaseOrders(
+            @RequestParam Long restaurantId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String paymentStatus,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
         log.info("Getting purchase orders for restaurant: {}", restaurantId);
 
-        List<PurchaseOrder> pos = purchaseOrderService.getPurchaseOrdersByRestaurant(restaurantId);
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new BadRequestException("'from' must not be after 'to'");
+        }
+        PurchaseOrderFilter filter = new PurchaseOrderFilter(
+                parseEnum(PurchaseOrder.Status.class, status, "status"),
+                parseEnum(PurchaseOrder.PaymentStatus.class, paymentStatus, "paymentStatus"),
+                supplierId, from, to, search);
+
+        if (page != null || size != null) {
+            int pageNumber = page != null ? Math.max(page, 0) : 0;
+            int pageSize = size != null ? Math.min(Math.max(size, 1), 200) : 20;
+            Page<PurchaseOrderResponse> result = purchaseOrderService
+                    .searchPurchaseOrders(restaurantId, filter, pageNumber, pageSize)
+                    .map(this::mapToResponse);
+            return ResponseEntity.ok(ApiResponse.success("Purchase orders retrieved successfully", result));
+        }
+
+        List<PurchaseOrder> pos = filter.isEmpty()
+                ? purchaseOrderService.getPurchaseOrdersByRestaurant(restaurantId)
+                : purchaseOrderService.searchPurchaseOrders(restaurantId, filter);
         List<PurchaseOrderResponse> responses = pos.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
 
         return ResponseEntity.ok(ApiResponse.success("Purchase orders retrieved successfully", responses));
+    }
+
+    /** Null or blank means "no filter"; anything else must name a real value. */
+    private static <E extends Enum<E>> E parseEnum(Class<E> type, String raw, String param) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Enum.valueOf(type, raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Unknown " + param + ": " + raw);
+        }
     }
 
     @GetMapping("/{id}")

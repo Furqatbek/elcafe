@@ -265,6 +265,30 @@ public class PurchaseOrderService {
         return purchaseOrderRepository.findByRestaurant_Id(restaurantId);
     }
 
+    /** Newest order first; id breaks ties so paging is stable within a day. */
+    private static final org.springframework.data.domain.Sort NEWEST_FIRST =
+            org.springframework.data.domain.Sort.by(
+                    org.springframework.data.domain.Sort.Order.desc("orderDate"),
+                    org.springframework.data.domain.Sort.Order.desc("id"));
+
+    /** One page of the purchase orders matching the filter, newest first. */
+    public org.springframework.data.domain.Page<PurchaseOrder> searchPurchaseOrders(
+            Long restaurantId,
+            com.elcafe.modules.financial.dto.PurchaseOrderFilter filter,
+            int page, int size) {
+        return purchaseOrderRepository.findAll(
+                com.elcafe.modules.financial.repository.PurchaseOrderSpecifications.matching(restaurantId, filter),
+                org.springframework.data.domain.PageRequest.of(page, size, NEWEST_FIRST));
+    }
+
+    /** Every purchase order matching the filter, newest first. */
+    public List<PurchaseOrder> searchPurchaseOrders(
+            Long restaurantId, com.elcafe.modules.financial.dto.PurchaseOrderFilter filter) {
+        return purchaseOrderRepository.findAll(
+                com.elcafe.modules.financial.repository.PurchaseOrderSpecifications.matching(restaurantId, filter),
+                NEWEST_FIRST);
+    }
+
     public PurchaseOrder getPurchaseOrderById(Long id) {
         return purchaseOrderRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Purchase order not found"));

@@ -44,4 +44,10 @@ public class ExpenseResponse {
     private LocalDateTime updatedAt;
     private Long employeeShiftId;
     private Boolean paidFromShiftDrawer;
+
+    /**
+     * The purchase order this expense was created from, or null for one entered
+     * by hand. The web admin's "Linked PO" column and source filter read it.
+     */
+    private Long purchaseOrderId;
 }

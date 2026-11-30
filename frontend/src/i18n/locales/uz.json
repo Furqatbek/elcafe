@@ -1614,7 +1614,13 @@
       "edit": "Tahrirlash",
       "delete": "O'chirish",
       "save": "Saqlash",
-      "saving": "Saqlanmoqda..."
+      "saving": "Saqlanmoqda...",
+      "clearFilters": "Filtrlarni tozalash",
+      "dateFrom": "Dan",
+      "dateTo": "Gacha",
+      "allPaymentStatuses": "Barcha to'lov holatlari",
+      "allSuppliers": "Barcha yetkazib beruvchilar",
+      "search": "Qidirish"
     },
     "purchaseOrders": {
       "title": "Xarid buyurtmalari",
@@ -1745,6 +1751,7 @@
       "statuses": {
         "UNPAID": "To'lanmagan",
         "PAID": "To'langan",
+        "PARTIALLY_PAID": "Qisman to'langan",
         "OVERDUE": "Muddati o'tgan"
       },
       "messages": {
@@ -1763,7 +1770,16 @@
         "PAID": "To'langan",
         "PARTIALLY_PAID": "Qisman to'langan"
       },
-      "managedInPayroll": "Ish haqi bo'limida boshqariladi"
+      "managedInPayroll": "Ish haqi bo'limida boshqariladi",
+      "allPaymentMethods": "Barcha to'lov usullari",
+      "allSources": "Barcha manbalar",
+      "sources": {
+        "MANUAL": "Qo'lda kiritilgan",
+        "PURCHASE_ORDER": "Xarid buyurtmasidan",
+        "PAYROLL": "Ish haqi"
+      },
+      "minAmount": "Summa (dan)",
+      "maxAmount": "Summa (gacha)"
     },
     "reports": {
       "title": "Moliyaviy hisobotlar",
@@ -5025,5 +5041,13 @@
       "addOns": "Qo'shimchalar",
       "notes": "Izohlar"
     }
+  },
+  "pagination": {
+    "showing": "{{total}} tadan {{first}}–{{last}} ko'rsatilmoqda",
+    "perPage": "Sahifada",
+    "first": "Birinchi sahifa",
+    "previous": "Oldingi sahifa",
+    "next": "Keyingi sahifa",
+    "last": "Oxirgi sahifa"
   }
 }

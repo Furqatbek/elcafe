@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { financialAPI, inventoryAPI, restaurantAPI, supplierAPI } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { getCurrentRestaurantId } from '../utils/restaurant';
 import { Plus, Trash2, Check, Package, Link as LinkIcon, Eye } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import Pagination from '../components/Pagination';
 
 const PurchaseOrders = () => {
   const { t } = useTranslation();
@@ -23,7 +24,20 @@ const PurchaseOrders = () => {
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [selectedPO, setSelectedPO] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  // What is actually sent to the server: searchTerm, a moment after typing stops.
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [filterPaymentStatus, setFilterPaymentStatus] = useState('all');
+  const [filterSupplier, setFilterSupplier] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  // Paging is done by the server; `page` is zero-based like the API.
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
+  const [totalItems, setTotalItems] = useState(0);
+  // Identifies the newest list request so a slow, older response cannot
+  // overwrite the result of a newer one.
+  const latestRequest = useRef(0);
 
   const [formData, setFormData] = useState({
     restaurantId: getCurrentRestaurantId() || '',
@@ -78,11 +92,80 @@ const PurchaseOrders = () => {
 
   useEffect(() => {
     if (selectedRestaurant) {
-      loadPurchaseOrders(selectedRestaurant);
       loadIngredients(selectedRestaurant);
       loadSuppliers(selectedRestaurant);
     }
   }, [selectedRestaurant]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+      setPage(0);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  const loadPurchaseOrders = useCallback(async (restaurantId) => {
+    const requestId = ++latestRequest.current;
+    try {
+      setLoading(true);
+      const params = { page, size: pageSize };
+      if (filterStatus !== 'all') params.status = filterStatus;
+      if (filterPaymentStatus !== 'all') params.paymentStatus = filterPaymentStatus;
+      if (filterSupplier !== 'all') params.supplierId = filterSupplier;
+      if (dateFrom) params.from = dateFrom;
+      if (dateTo) params.to = dateTo;
+      if (debouncedSearch) params.search = debouncedSearch;
+
+      const response = await financialAPI.getPurchaseOrders(restaurantId, params);
+      if (requestId !== latestRequest.current) return;
+
+      const data = response.data.data;
+      const rows = Array.isArray(data) ? data : (data?.content || []);
+      const total = Array.isArray(data) ? data.length : (data?.totalElements ?? rows.length);
+      // The page we are on can vanish (a filter narrowed the list, or the last
+      // row of the last page changed status). Step back rather than show an
+      // empty table with results still available.
+      if (rows.length === 0 && total > 0 && page > 0) {
+        setPage(Math.max(0, Math.ceil(total / pageSize) - 1));
+        return;
+      }
+      setPurchaseOrders(rows);
+      setTotalItems(total);
+    } catch (error) {
+      if (requestId !== latestRequest.current) return;
+      console.error('Failed to load purchase orders:', error);
+    } finally {
+      if (requestId === latestRequest.current) setLoading(false);
+    }
+  }, [page, pageSize, filterStatus, filterPaymentStatus, filterSupplier, dateFrom, dateTo, debouncedSearch]);
+
+  useEffect(() => {
+    if (selectedRestaurant) {
+      loadPurchaseOrders(selectedRestaurant);
+    }
+  }, [selectedRestaurant, loadPurchaseOrders]);
+
+  // Changing a filter always returns to the first page: page 7 of the old
+  // result set means nothing in the new one.
+  const changeFilter = (setter) => (value) => {
+    setter(value);
+    setPage(0);
+  };
+
+  const hasActiveFilters = searchTerm !== '' || filterStatus !== 'all' || filterPaymentStatus !== 'all'
+    || filterSupplier !== 'all' || dateFrom !== '' || dateTo !== '';
+
+  const clearFilters = () => {
+    setSearchTerm('');
+    setDebouncedSearch('');
+    setFilterStatus('all');
+    setFilterPaymentStatus('all');
+    setFilterSupplier('all');
+    setDateFrom('');
+    setDateTo('');
+    setPage(0);
+  };
 
   // Handle prefill data from inventory navigation
   useEffect(() => {
@@ -150,18 +233,6 @@ const PurchaseOrders = () => {
     } catch (error) {
       console.error('Failed to load restaurants:', error);
       setRestaurants([]);
-    }
-  };
-
-  const loadPurchaseOrders = async (restaurantId) => {
-    try {
-      setLoading(true);
-      const response = await financialAPI.getPurchaseOrders(restaurantId);
-      setPurchaseOrders(response.data.data || []);
-    } catch (error) {
-      console.error('Failed to load purchase orders:', error);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -461,12 +532,8 @@ const PurchaseOrders = () => {
     </span>;
   };
 
-  const filteredPOs = (Array.isArray(purchaseOrders) ? purchaseOrders : []).filter(po => {
-    const matchesSearch = po.poNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         po.supplierName?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesFilter = filterStatus === 'all' || po.status === filterStatus;
-    return matchesSearch && matchesFilter;
-  });
+  // Filtering and paging happen on the server; this is already the page to show.
+  const filteredPOs = Array.isArray(purchaseOrders) ? purchaseOrders : [];
 
   const calculateSubtotal = () => {
     return formData.items.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
@@ -493,13 +560,16 @@ const PurchaseOrders = () => {
       </div>
 
       {/* Filters */}
-      <div className="mb-4 flex gap-4">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
         <select
           value={selectedRestaurant || ''}
           onChange={(e) => {
             const restaurantId = e.target.value ? parseInt(e.target.value) : null;
             setSelectedRestaurant(restaurantId);
             setFormData(prev => ({ ...prev, restaurantId }));
+            // Suppliers belong to a restaurant, so a chosen one cannot carry over.
+            setFilterSupplier('all');
+            setPage(0);
           }}
           className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
         >
@@ -515,11 +585,11 @@ const PurchaseOrders = () => {
           placeholder={t('finance.purchaseOrders.searchPlaceholder')}
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          className="flex-1 min-w-[14rem] px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
         />
         <select
           value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
+          onChange={(e) => changeFilter(setFilterStatus)(e.target.value)}
           className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
         >
           <option value="all">{t('finance.common.allStatus')}</option>
@@ -529,7 +599,57 @@ const PurchaseOrders = () => {
           <option value="ORDERED">{t('finance.purchaseOrders.statuses.ORDERED')}</option>
           <option value="PARTIALLY_RECEIVED">{t('finance.purchaseOrders.statuses.PARTIALLY_RECEIVED')}</option>
           <option value="RECEIVED">{t('finance.purchaseOrders.statuses.RECEIVED')}</option>
+          <option value="CANCELLED">{t('finance.purchaseOrders.statuses.CANCELLED')}</option>
         </select>
+        <select
+          value={filterPaymentStatus}
+          onChange={(e) => changeFilter(setFilterPaymentStatus)(e.target.value)}
+          className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        >
+          <option value="all">{t('finance.common.allPaymentStatuses', 'All payment statuses')}</option>
+          <option value="UNPAID">{t('finance.purchaseOrders.paymentStatuses.UNPAID')}</option>
+          <option value="PARTIALLY_PAID">{t('finance.purchaseOrders.paymentStatuses.PARTIALLY_PAID')}</option>
+          <option value="PAID">{t('finance.purchaseOrders.paymentStatuses.PAID')}</option>
+        </select>
+        <select
+          value={filterSupplier}
+          onChange={(e) => changeFilter(setFilterSupplier)(e.target.value)}
+          className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        >
+          <option value="all">{t('finance.common.allSuppliers', 'All suppliers')}</option>
+          {(Array.isArray(suppliers) ? suppliers : []).map(supplier => (
+            <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+          ))}
+        </select>
+        <label className="flex items-center gap-2 text-sm text-gray-600">
+          {t('finance.common.dateFrom', 'From')}
+          <input
+            type="date"
+            value={dateFrom}
+            max={dateTo || undefined}
+            onChange={(e) => changeFilter(setDateFrom)(e.target.value)}
+            className="px-2 py-2 border border-gray-300 rounded-lg text-sm"
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm text-gray-600">
+          {t('finance.common.dateTo', 'To')}
+          <input
+            type="date"
+            value={dateTo}
+            min={dateFrom || undefined}
+            onChange={(e) => changeFilter(setDateTo)(e.target.value)}
+            className="px-2 py-2 border border-gray-300 rounded-lg text-sm"
+          />
+        </label>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="px-3 py-2 text-sm text-blue-600 hover:text-blue-800"
+          >
+            {t('finance.common.clearFilters', 'Clear filters')}
+          </button>
+        )}
       </div>
 
       {/* Purchase Orders List */}
@@ -594,6 +714,14 @@ const PurchaseOrders = () => {
             )}
           </tbody>
         </table>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          disabled={loading}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => { setPageSize(size); setPage(0); }}
+        />
       </div>
 
       {/* Create/Edit Modal */}

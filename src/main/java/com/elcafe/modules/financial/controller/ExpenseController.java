@@ -342,6 +342,7 @@ public class ExpenseController {
                 .updatedAt(expense.getUpdatedAt())
                 .employeeShiftId(expense.getEmployeeShift() != null ? expense.getEmployeeShift().getId() : null)
                 .paidFromShiftDrawer(expense.getPaidFromShiftDrawer())
+                .purchaseOrderId(expense.getPurchaseOrderId())
                 .build();
     }
 }

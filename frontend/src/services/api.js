@@ -512,7 +512,11 @@ export const waiterOrderAPI = {
 
 export const financialAPI = {
   // Purchase Orders
-  getPurchaseOrders: (restaurantId) => api.get('/financial/purchase-orders', { params: { restaurantId } }),
+  // `params` may carry page, size, status, paymentStatus, supplierId, from, to,
+  // search. With page/size the response data is a Page ({ content,
+  // totalElements, ... }); without them it is a plain array.
+  getPurchaseOrders: (restaurantId, params = {}) =>
+    api.get('/financial/purchase-orders', { params: { restaurantId, ...params } }),
   getPurchaseOrderById: (id) => api.get(`/financial/purchase-orders/${id}`),
   createPurchaseOrder: (data) => api.post('/financial/purchase-orders', data),
   approvePurchaseOrder: (id, approvedBy) => api.post(`/financial/purchase-orders/${id}/approve`, null, { params: { approvedBy } }),

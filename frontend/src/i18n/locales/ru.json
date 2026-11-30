@@ -1614,7 +1614,13 @@
       "edit": "Редактировать",
       "delete": "Удалить",
       "save": "Сохранить",
-      "saving": "Сохранение..."
+      "saving": "Сохранение...",
+      "clearFilters": "Сбросить фильтры",
+      "dateFrom": "С",
+      "dateTo": "По",
+      "allPaymentStatuses": "Все статусы оплаты",
+      "allSuppliers": "Все поставщики",
+      "search": "Поиск"
     },
     "purchaseOrders": {
       "title": "Заказы на закупку",
@@ -1745,6 +1751,7 @@
       "statuses": {
         "UNPAID": "Неоплачено",
         "PAID": "Оплачено",
+        "PARTIALLY_PAID": "Частично оплачено",
         "OVERDUE": "Просрочено"
       },
       "messages": {
@@ -1763,7 +1770,16 @@
         "PAID": "Оплачено",
         "PARTIALLY_PAID": "Частично оплачено"
       },
-      "managedInPayroll": "Управляется в Зарплата"
+      "managedInPayroll": "Управляется в Зарплата",
+      "allPaymentMethods": "Все способы оплаты",
+      "allSources": "Все источники",
+      "sources": {
+        "MANUAL": "Введено вручную",
+        "PURCHASE_ORDER": "Из заказа на закупку",
+        "PAYROLL": "Зарплата"
+      },
+      "minAmount": "Сумма от",
+      "maxAmount": "Сумма до"
     },
     "reports": {
       "title": "Финансовые отчеты",
@@ -4981,5 +4997,13 @@
       "addOns": "Добавки",
       "notes": "Примечания"
     }
+  },
+  "pagination": {
+    "showing": "Показано {{first}}–{{last}} из {{total}}",
+    "perPage": "На странице",
+    "first": "Первая страница",
+    "previous": "Предыдущая страница",
+    "next": "Следующая страница",
+    "last": "Последняя страница"
   }
 }
