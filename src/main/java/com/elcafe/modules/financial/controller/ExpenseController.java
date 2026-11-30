@@ -4,6 +4,8 @@ import com.elcafe.exception.ResourceNotFoundException;
 
 import com.elcafe.exception.BadRequestException;
 import com.elcafe.common.security.service.RestaurantAuthorizationService;
+import com.elcafe.modules.financial.dto.ExpenseLedgerFilter;
+import com.elcafe.modules.financial.dto.ExpenseLedgerPage;
 import com.elcafe.modules.financial.dto.ExpenseRequest;
 import com.elcafe.modules.financial.dto.ExpenseResponse;
 import com.elcafe.modules.financial.entity.Account;
@@ -211,6 +213,56 @@ public class ExpenseController {
 
         return ResponseEntity.ok(ApiResponse.success("Expenses retrieved successfully",
                 expenseQueryService.list(restaurantId, startDate, endDate)));
+    }
+
+    /**
+     * One page of what the expenses screen lists — expenses and paid salaries together, newest
+     * first — narrowed by whichever filters are given, with totals for everything they match.
+     *
+     * <p>The unpaged list above is left exactly as it was for the clients that already depend on
+     * its shape.
+     */
+    @GetMapping("/search")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR', 'WAITER')")
+    public ResponseEntity<ApiResponse<ExpenseLedgerPage>> searchExpenses(
+            @RequestParam Long restaurantId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) Expense.PaymentStatus status,
+            @RequestParam(required = false) Expense.PaymentMethod paymentMethod,
+            @RequestParam(required = false) Boolean approved,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        restaurantAuthorizationService.checkAccess(restaurantId);
+
+        ExpenseLedgerFilter filter = new ExpenseLedgerFilter(
+                restaurantId, search, ledgerCategory(category), status, paymentMethod, approved,
+                startDate, endDate);
+
+        return ResponseEntity.ok(ApiResponse.success("Expenses retrieved successfully",
+                expenseQueryService.ledger(filter, page, size)));
+    }
+
+    /**
+     * The category to filter by, checked. Payroll is listed on this screen but is not an expense
+     * category, so the parameter cannot simply be bound to the enum — and a name that is neither
+     * is refused rather than quietly matching nothing.
+     */
+    private static String ledgerCategory(String category) {
+        if (category == null || category.isBlank()) {
+            return null;
+        }
+        String name = category.trim().toUpperCase(java.util.Locale.ROOT);
+        if (ExpenseLedgerFilter.PAYROLL.equals(name)) {
+            return name;
+        }
+        try {
+            return Expense.ExpenseCategory.valueOf(name).name();
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Unknown expense category: " + category);
+        }
     }
 
     @GetMapping("/{id}")

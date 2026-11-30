@@ -18,12 +18,15 @@ import com.elcafe.utils.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -154,6 +157,35 @@ public class PurchaseOrderController {
 
         return ResponseEntity.ok(ApiResponse.success("Purchase orders retrieved successfully",
                 purchaseOrderQueryService.listByRestaurant(restaurantId)));
+    }
+
+    /**
+     * One page of a restaurant's purchase orders, newest first, narrowed by whichever filters are
+     * given. This is what the purchase-orders screen reads.
+     *
+     * <p>The unpaged list above is left exactly as it was for the clients that already depend on
+     * its shape; it returns every purchase order the restaurant has ever placed, with all their
+     * lines, in one response.
+     */
+    @GetMapping("/search")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR', 'WAITER')")
+    public ResponseEntity<ApiResponse<Page<PurchaseOrderResponse>>> searchPurchaseOrders(
+            @RequestParam Long restaurantId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) PurchaseOrder.Status status,
+            @RequestParam(required = false) PurchaseOrder.PaymentStatus paymentStatus,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        restaurantAuthorizationService.checkAccess(restaurantId);
+
+        PurchaseOrderFilter filter = new PurchaseOrderFilter(
+                restaurantId, search, status, paymentStatus, supplierId, startDate, endDate);
+
+        return ResponseEntity.ok(ApiResponse.success("Purchase orders retrieved successfully",
+                purchaseOrderQueryService.search(filter, page, size)));
     }
 
     @GetMapping("/{id}")

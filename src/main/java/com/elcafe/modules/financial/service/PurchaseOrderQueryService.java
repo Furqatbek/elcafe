@@ -1,14 +1,21 @@
 package com.elcafe.modules.financial.service;
 
 import com.elcafe.exception.ResourceNotFoundException;
+import com.elcafe.modules.financial.dto.PurchaseOrderFilter;
 import com.elcafe.modules.financial.dto.PurchaseOrderItemResponse;
 import com.elcafe.modules.financial.dto.PurchaseOrderResponse;
 import com.elcafe.modules.financial.entity.Expense;
 import com.elcafe.modules.financial.entity.PurchaseOrder;
 import com.elcafe.modules.financial.repository.ExpenseRepository;
 import com.elcafe.modules.financial.repository.PurchaseOrderRepository;
+import com.elcafe.modules.financial.specification.PurchaseOrderSpecification;
 import com.elcafe.modules.inventory.entity.Supplier;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +41,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class PurchaseOrderQueryService {
 
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("orderDate"), Sort.Order.desc("id"));
+
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final ExpenseRepository expenseRepository;
 
@@ -47,6 +56,21 @@ public class PurchaseOrderQueryService {
     @Transactional(readOnly = true)
     public List<PurchaseOrderResponse> listByRestaurant(Long restaurantId) {
         return toResponses(purchaseOrderRepository.findByRestaurant_Id(restaurantId));
+    }
+
+    /**
+     * One page of a restaurant's purchase orders that satisfy a filter, newest first.
+     *
+     * <p>The id breaks ties between orders placed on the same day. Without a total order the
+     * database is free to return same-day rows differently on each query, and a list paged that way
+     * shows some orders twice and others not at all.
+     */
+    @Transactional(readOnly = true)
+    public Page<PurchaseOrderResponse> search(PurchaseOrderFilter filter, int page, int size) {
+        Pageable pageable = PageRequest.of(Paging.page(page), Paging.size(size), NEWEST_FIRST);
+        Page<PurchaseOrder> found =
+                purchaseOrderRepository.findAll(PurchaseOrderSpecification.matching(filter), pageable);
+        return new PageImpl<>(toResponses(found.getContent()), pageable, found.getTotalElements());
     }
 
     /**
