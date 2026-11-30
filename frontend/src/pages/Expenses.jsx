@@ -1,29 +1,74 @@
 import { useState, useEffect } from 'react';
-import { notifyError, notifySuccess, notifyWarning } from '../lib/errors';
+import { errorMessage, notifyError, notifySuccess, notifyWarning } from '../lib/errors';
 import { financialAPI, restaurantAPI } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { getCurrentRestaurantId } from '../utils/restaurant';
+import { usePagedList } from '../hooks/usePagedList';
+import TablePagination from '../components/TablePagination';
 import { useTranslation } from 'react-i18next';
+import { format, startOfMonth } from 'date-fns';
 import { Plus, Trash2, Check, Link as LinkIcon } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+
+// What an expense can be filed under when it is entered here.
+const CATEGORIES = [
+  'RENT', 'UTILITIES', 'SUPPLIES', 'INVENTORY', 'MARKETING', 'INSURANCE', 'MAINTENANCE', 'EQUIPMENT',
+  'LICENSES', 'TAXES', 'DELIVERY_COSTS', 'PROFESSIONAL_FEES', 'BANK_FEES', 'OTHER',
+];
+// What the list can be narrowed to: those, plus two kinds of row nobody enters on this screen —
+// cost-of-goods entries, and paid salaries, which come from the payroll screen. Offering "Payroll"
+// in the new-expense form as well only produced an expense the server refuses.
+const FILTER_CATEGORIES = [...CATEGORIES, 'COST_OF_GOODS_SOLD', 'PAYROLL'];
+const STATUSES = ['UNPAID', 'PAID', 'OVERDUE'];
+const PAYMENT_METHODS = ['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER'];
+
+// The filters at rest: this month so far, nothing else narrowed. An empty value means "do not filter
+// on this". The dates are the reader's own calendar days; read off the UTC clock, the first of the
+// month comes out as the last day of the month before for anyone east of Greenwich.
+const monthToDate = () => {
+  const today = new Date();
+  return {
+    category: '',
+    status: '',
+    paymentMethod: '',
+    approved: '',
+    startDate: format(startOfMonth(today), 'yyyy-MM-dd'),
+    endDate: format(today, 'yyyy-MM-dd'),
+  };
+};
+
+const FILTER_CONTROL =
+  'px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent';
+
+const money = (amount) => Number(amount ?? 0).toFixed(2);
 
 const Expenses = () => {
   const { t } = useTranslation();
   const { user } = useAuthStore();
-  const [expenses, setExpenses] = useState([]);
+  const [searchParams] = useSearchParams();
   const [restaurants, setRestaurants] = useState([]);
-  const [selectedRestaurant, setSelectedRestaurant] = useState(1);
-  const [loading, setLoading] = useState(false);
+  // The signed-in user's own restaurant, not restaurant 1: asking for somebody else's is refused.
+  const [selectedRestaurant, setSelectedRestaurant] = useState(() => getCurrentRestaurantId());
+  const [saving, setSaving] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [selectedExpense, setSelectedExpense] = useState(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterCategory, setFilterCategory] = useState('all');
-  const [filterStatus, setFilterStatus] = useState('all');
-  const [dateRange, setDateRange] = useState({
-    startDate: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0]
-  });
+
+  // The server filters and pages the list — expenses and paid salaries together — and totals
+  // everything the filters match. A link from the purchase orders screen arrives as
+  // ?search=<expense number>; that expense can be from any month, so the dates are left open.
+  const linkedSearch = searchParams.get('search');
+  const list = usePagedList(
+    (query) =>
+      selectedRestaurant
+        ? financialAPI.searchExpenses(selectedRestaurant, query).then((res) => res.data.data)
+        : null,
+    {
+      filters: monthToDate(),
+      initial: linkedSearch ? { search: linkedSearch, startDate: '', endDate: '' } : {},
+      deps: [selectedRestaurant],
+    },
+  );
 
   const [formData, setFormData] = useState({
     restaurantId: getCurrentRestaurantId() || '',
@@ -41,24 +86,6 @@ const Expenses = () => {
     paidFromShiftDrawer: false,
   });
 
-  const expenseCategories = [
-    { value: 'RENT', label: t('finance.expenses.categories.RENT') },
-    { value: 'UTILITIES', label: t('finance.expenses.categories.UTILITIES') },
-    { value: 'SUPPLIES', label: t('finance.expenses.categories.SUPPLIES') },
-    { value: 'INVENTORY', label: t('finance.expenses.categories.INVENTORY', 'Inventory') },
-    { value: 'MARKETING', label: t('finance.expenses.categories.MARKETING') },
-    { value: 'INSURANCE', label: t('finance.expenses.categories.INSURANCE') },
-    { value: 'MAINTENANCE', label: t('finance.expenses.categories.MAINTENANCE') },
-    { value: 'EQUIPMENT', label: t('finance.expenses.categories.EQUIPMENT') },
-    { value: 'LICENSES', label: t('finance.expenses.categories.LICENSES') },
-    { value: 'TAXES', label: t('finance.expenses.categories.TAXES') },
-    { value: 'DELIVERY_COSTS', label: t('finance.expenses.categories.DELIVERY_COSTS') },
-    { value: 'PROFESSIONAL_FEES', label: t('finance.expenses.categories.PROFESSIONAL_FEES') },
-    { value: 'BANK_FEES', label: t('finance.expenses.categories.BANK_FEES') },
-    { value: 'OTHER', label: t('finance.expenses.categories.OTHER') },
-    { value: 'PAYROLL', label: t('finance.expenses.categories.PAYROLL', 'Payroll') }
-  ];
-
   useEffect(() => {
     loadRestaurants();
   }, []);
@@ -69,12 +96,6 @@ const Expenses = () => {
       setFormData(prev => ({ ...prev, restaurantId: user.restaurantId }));
     }
   }, [user]);
-
-  useEffect(() => {
-    if (selectedRestaurant) {
-      loadExpenses(selectedRestaurant);
-    }
-  }, [selectedRestaurant, dateRange]);
 
   const loadRestaurants = async () => {
     try {
@@ -95,39 +116,11 @@ const Expenses = () => {
     }
   };
 
-  const loadExpenses = async (restaurantId) => {
-    try {
-      setLoading(true);
-      const [expenseRes, payrollRes] = await Promise.all([
-        financialAPI.getExpenses(restaurantId, dateRange.startDate, dateRange.endDate),
-        financialAPI.getPayrollByRange(restaurantId, dateRange.startDate, dateRange.endDate),
-      ]);
-
-      const expenseRows = expenseRes.data.data || [];
-
-      const payrollRows = (payrollRes.data.data || [])
-        .filter((p) => p.status === 'PAID')
-        .map((p) => ({
-          id: `payroll-${p.id}`,
-          expenseNumber: p.payrollNumber,
-          expenseDate: p.paymentDate,
-          category: 'PAYROLL',
-          description: `${p.employee?.firstName || ''} ${p.employee?.lastName || ''}`.trim()
-            + ` (${p.payPeriodStart} — ${p.payPeriodEnd})`,
-          vendor: null,
-          totalAmount: p.netPay,
-          paymentStatus: 'PAID',
-          purchaseOrderId: null,
-          approvedBy: p.approvedBy,
-          _isPayroll: true,
-        }));
-
-      setExpenses([...expenseRows, ...payrollRows]);
-    } catch (error) {
-      console.error('Failed to load expenses:', error);
-    } finally {
-      setLoading(false);
-    }
+  // Another restaurant's expenses start from its first page.
+  const changeRestaurant = (restaurantId) => {
+    setSelectedRestaurant(restaurantId);
+    setFormData(prev => ({ ...prev, restaurantId }));
+    list.setPage(0);
   };
 
   const handleSave = async () => {
@@ -137,17 +130,17 @@ const Expenses = () => {
         return;
       }
 
-      setLoading(true);
+      setSaving(true);
       await financialAPI.createExpense(formData);
       notifySuccess(t('finance.expenses.messages.createSuccess'));
       setShowModal(false);
       resetForm();
-      loadExpenses(selectedRestaurant);
+      list.reloadFromTop();
     } catch (error) {
       console.error('Failed to create expense:', error);
       notifyError(error);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
@@ -155,7 +148,7 @@ const Expenses = () => {
     try {
       await financialAPI.approveExpense(id, user?.username || 'ADMIN');
       notifySuccess(t('finance.expenses.messages.approveSuccess'));
-      loadExpenses(selectedRestaurant);
+      list.reload();
     } catch (error) {
       console.error('Failed to approve expense:', error);
       notifyError(error);
@@ -164,19 +157,19 @@ const Expenses = () => {
 
   const handleRecordPayment = async () => {
     try {
-      setLoading(true);
+      setSaving(true);
       const paymentDate = new Date().toISOString().split('T')[0];
       const recordedBy = user?.username || 'ADMIN';
       await financialAPI.recordExpensePayment(selectedExpense.id, paymentDate, recordedBy);
       notifySuccess(t('finance.expenses.messages.paymentSuccess'));
       setShowPaymentModal(false);
       setSelectedExpense(null);
-      loadExpenses(selectedRestaurant);
+      list.reload();
     } catch (error) {
       console.error('Failed to record payment:', error);
       notifyError(error);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
@@ -188,7 +181,7 @@ const Expenses = () => {
     try {
       await financialAPI.deleteExpense(id);
       notifySuccess(t('finance.expenses.messages.deleteSuccess'));
-      loadExpenses(selectedRestaurant);
+      list.reload();
     } catch (error) {
       console.error('Failed to delete expense:', error);
       notifyError(error);
@@ -248,19 +241,6 @@ const Expenses = () => {
     </span>;
   };
 
-  const filteredExpenses = (Array.isArray(expenses) ? expenses : []).filter(expense => {
-    const matchesSearch = expense.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         expense.vendor?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         expense.expenseNumber?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCategory = filterCategory === 'all' || expense.category === filterCategory;
-    const matchesStatus = filterStatus === 'all' || expense.paymentStatus === filterStatus;
-    return matchesSearch && matchesCategory && matchesStatus;
-  });
-
-  const totalExpenses = (Array.isArray(filteredExpenses) ? filteredExpenses : []).reduce((sum, exp) => sum + (exp.totalAmount || 0), 0);
-  const unpaidExpenses = (Array.isArray(filteredExpenses) ? filteredExpenses : []).filter(exp => exp.paymentStatus === 'UNPAID')
-    .reduce((sum, exp) => sum + (exp.totalAmount || 0), 0);
-
   return (
     <div className="p-6">
       <div className="flex justify-between items-center mb-6">
@@ -280,32 +260,29 @@ const Expenses = () => {
         </button>
       </div>
 
-      {/* Summary Cards */}
+      {/* Summary Cards — everything the filters match, not only the page on screen */}
       <div className="grid grid-cols-3 gap-4 mb-6">
         <div className="bg-white p-4 rounded-lg shadow">
           <div className="text-sm text-gray-600 mb-1">{t('finance.expenses.totalExpenses')}</div>
-          <div className="text-2xl font-bold text-gray-900">{totalExpenses.toFixed(2)}</div>
+          <div className="text-2xl font-bold text-gray-900" data-testid="total-expenses">{money(list.result?.totalAmount)}</div>
         </div>
         <div className="bg-white p-4 rounded-lg shadow">
           <div className="text-sm text-gray-600 mb-1">{t('finance.expenses.unpaidExpenses')}</div>
-          <div className="text-2xl font-bold text-red-600">{unpaidExpenses.toFixed(2)}</div>
+          <div className="text-2xl font-bold text-red-600" data-testid="unpaid-expenses">{money(list.result?.unpaidAmount)}</div>
         </div>
         <div className="bg-white p-4 rounded-lg shadow">
           <div className="text-sm text-gray-600 mb-1">{t('finance.expenses.totalItems')}</div>
-          <div className="text-2xl font-bold text-gray-900">{filteredExpenses.length}</div>
+          <div className="text-2xl font-bold text-gray-900" data-testid="total-items">{list.total}</div>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="mb-4 grid grid-cols-6 gap-4">
+      <div className="mb-4 flex flex-wrap items-center gap-4">
         <select
           value={selectedRestaurant || ''}
-          onChange={(e) => {
-            const restaurantId = e.target.value ? parseInt(e.target.value) : null;
-            setSelectedRestaurant(restaurantId);
-            setFormData(prev => ({ ...prev, restaurantId }));
-          }}
-          className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          onChange={(e) => changeRestaurant(e.target.value ? parseInt(e.target.value) : null)}
+          aria-label={t('finance.common.selectRestaurant')}
+          className={FILTER_CONTROL}
         >
           <option value="">{t('finance.common.selectRestaurant')}</option>
           {(Array.isArray(restaurants) ? restaurants : []).map(restaurant => (
@@ -317,134 +294,204 @@ const Expenses = () => {
         <input
           type="text"
           placeholder={t('finance.expenses.searchPlaceholder')}
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="col-span-2 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          aria-label={t('finance.expenses.searchPlaceholder')}
+          value={list.searchInput}
+          onChange={(e) => list.setSearchInput(e.target.value)}
+          className={`flex-1 min-w-[16rem] ${FILTER_CONTROL}`}
         />
         <select
-          value={filterCategory}
-          onChange={(e) => setFilterCategory(e.target.value)}
-          className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          value={list.query.category}
+          onChange={(e) => list.setFilter('category', e.target.value)}
+          aria-label={t('finance.expenses.category')}
+          className={FILTER_CONTROL}
         >
-          <option value="all">{t('finance.expenses.allCategories')}</option>
-          {expenseCategories.map(cat => (
-            <option key={cat.value} value={cat.value}>{cat.label}</option>
+          <option value="">{t('finance.expenses.allCategories')}</option>
+          {FILTER_CATEGORIES.map((category) => (
+            <option key={category} value={category}>{t(`finance.expenses.categories.${category}`)}</option>
           ))}
         </select>
         <select
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-          className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          value={list.query.status}
+          onChange={(e) => list.setFilter('status', e.target.value)}
+          aria-label={t('finance.expenses.status')}
+          className={FILTER_CONTROL}
         >
-          <option value="all">{t('finance.expenses.allStatuses')}</option>
-          <option value="UNPAID">{t('finance.expenses.statuses.UNPAID')}</option>
-          <option value="PAID">{t('finance.expenses.statuses.PAID')}</option>
-          <option value="OVERDUE">{t('finance.expenses.statuses.OVERDUE')}</option>
+          <option value="">{t('finance.expenses.allStatuses')}</option>
+          {STATUSES.map((status) => (
+            <option key={status} value={status}>{t(`finance.expenses.statuses.${status}`)}</option>
+          ))}
         </select>
-        <div className="flex gap-2">
+        <select
+          value={list.query.paymentMethod}
+          onChange={(e) => list.setFilter('paymentMethod', e.target.value)}
+          aria-label={t('finance.expenses.paymentMethod')}
+          className={FILTER_CONTROL}
+        >
+          <option value="">{t('finance.expenses.allPaymentMethods')}</option>
+          {PAYMENT_METHODS.map((method) => (
+            <option key={method} value={method}>{t(`finance.expenses.paymentMethods.${method}`)}</option>
+          ))}
+        </select>
+        <select
+          value={list.query.approved}
+          onChange={(e) => list.setFilter('approved', e.target.value)}
+          aria-label={t('finance.expenses.approval.all')}
+          className={FILTER_CONTROL}
+        >
+          <option value="">{t('finance.expenses.approval.all')}</option>
+          <option value="false">{t('finance.expenses.approval.awaiting')}</option>
+          <option value="true">{t('finance.expenses.approval.approved')}</option>
+        </select>
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-gray-600 whitespace-nowrap">{t('finance.common.date')}</span>
           <input
             type="date"
-            value={dateRange.startDate}
-            onChange={(e) => setDateRange({ ...dateRange, startDate: e.target.value })}
-            className="flex-1 px-2 py-2 border border-gray-300 rounded-lg text-sm"
+            value={list.query.startDate}
+            max={list.query.endDate || undefined}
+            onChange={(e) => list.setFilter('startDate', e.target.value)}
+            aria-label={t('common.startDate')}
+            className="px-2 py-2 border border-gray-300 rounded-lg text-sm"
           />
+          <span className="text-gray-400">–</span>
           <input
             type="date"
-            value={dateRange.endDate}
-            onChange={(e) => setDateRange({ ...dateRange, endDate: e.target.value })}
-            className="flex-1 px-2 py-2 border border-gray-300 rounded-lg text-sm"
+            value={list.query.endDate}
+            min={list.query.startDate || undefined}
+            onChange={(e) => list.setFilter('endDate', e.target.value)}
+            aria-label={t('common.endDate')}
+            className="px-2 py-2 border border-gray-300 rounded-lg text-sm"
           />
         </div>
+        <button
+          type="button"
+          onClick={list.reset}
+          disabled={!list.isFiltered}
+          className="px-4 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {t('finance.common.resetFilters')}
+        </button>
       </div>
 
       {/* Expenses List */}
       <div className="bg-white rounded-lg shadow overflow-hidden">
-        <table className="min-w-full divide-y divide-gray-200">
-          <thead className="bg-gray-50">
-            <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.expenseNumber')}</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.common.date')}</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.category')}</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.description')}</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.vendor')}</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.linkedPO', 'Linked PO')}</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.amount')}</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.status')}</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.common.actions')}</th>
-            </tr>
-          </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
-            {loading ? (
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
               <tr>
-                <td colSpan="9" className="px-6 py-4 text-center text-gray-500">{t('finance.expenses.loading')}</td>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.expenseNumber')}</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.common.date')}</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.category')}</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.description')}</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.vendor')}</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.linkedPO')}</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.amount')}</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.expenses.status')}</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t('finance.common.actions')}</th>
               </tr>
-            ) : filteredExpenses.length === 0 ? (
-              <tr>
-                <td colSpan="9" className="px-6 py-4 text-center text-gray-500">{t('finance.expenses.noExpenses')}</td>
-              </tr>
-            ) : (
-              filteredExpenses.map((expense) => (
-                <tr key={expense.id} className="hover:bg-gray-50">
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{expense.expenseNumber}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{expense.expenseDate}</td>
-                  <td className="px-6 py-4 whitespace-nowrap">{getCategoryBadge(expense.category)}</td>
-                  <td className="px-6 py-4 text-sm text-gray-900">{expense.description}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{expense.vendor || '-'}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">
-                    {expense.purchaseOrderId ? (
-                      <Link
-                        to={`/purchase-orders?id=${expense.purchaseOrderId}`}
-                        className="flex items-center gap-1 text-blue-600 hover:text-blue-800"
-                      >
-                        <LinkIcon size={14} />
-                        <span>PO #{expense.purchaseOrderId}</span>
-                      </Link>
-                    ) : (
-                      <span className="text-gray-400">-</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{expense.totalAmount?.toFixed(2)}</td>
-                  <td className="px-6 py-4 whitespace-nowrap">{getStatusBadge(expense.paymentStatus)}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                    <div className="flex gap-2">
-                      {expense._isPayroll ? (
-                        <span className="text-xs text-gray-400">{t('finance.expenses.managedInPayroll', 'Managed in Payroll')}</span>
-                      ) : (<>
-                      {!expense.approvedBy && (
-                        <button
-                          onClick={() => handleApprove(expense.id)}
-                          className="text-green-600 hover:text-green-900"
-                          title={t("common.buttons.approve")}
-                        >
-                          <Check size={18} />
-                        </button>
-                      )}
-                      {expense.paymentStatus === 'UNPAID' && expense.approvedBy && (
-                        <button
-                          onClick={() => { setSelectedExpense(expense); setShowPaymentModal(true); }}
-                          className="text-blue-600 hover:text-blue-900"
-                          title={t("common.buttons.recordPayment")}
-                        >
-                          <Check size={18} />
-                        </button>
-                      )}
-                      {expense.paymentStatus === 'UNPAID' && (
-                        <button
-                          onClick={() => handleDelete(expense.id)}
-                          className="text-red-600 hover:text-red-900"
-                          title={t("common.buttons.delete")}
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      )}
-                      </>)}
-                    </div>
+            </thead>
+            {/* While another page or filter is on its way the rows on screen stay, dimmed, rather than
+                the table collapsing to one line and springing back. */}
+            <tbody
+              className={`bg-white divide-y divide-gray-200 ${list.loading && list.rows.length > 0 ? 'opacity-60' : ''}`}
+              aria-busy={list.loading}
+            >
+              {list.error ? (
+                <tr>
+                  <td colSpan="9" className="px-6 py-8 text-center">
+                    <p className="text-gray-500 mb-3">{errorMessage(list.error)}</p>
+                    <button
+                      type="button"
+                      onClick={list.reload}
+                      className="px-4 py-2 rounded-md border text-sm font-medium hover:bg-gray-50"
+                    >
+                      {t('common.retry')}
+                    </button>
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : list.rows.length === 0 ? (
+                <tr>
+                  <td colSpan="9" className="px-6 py-4 text-center text-gray-500">
+                    {list.loading
+                      ? t('finance.expenses.loading')
+                      : selectedRestaurant
+                        ? t('finance.expenses.noExpenses')
+                        : t('finance.common.selectRestaurant')}
+                  </td>
+                </tr>
+              ) : (
+                list.rows.map((expense) => (
+                  <tr key={expense.rowKey} className="hover:bg-gray-50">
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{expense.expenseNumber}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{expense.expenseDate}</td>
+                    <td className="px-6 py-4 whitespace-nowrap">{getCategoryBadge(expense.category)}</td>
+                    <td className="px-6 py-4 text-sm text-gray-900">{expense.description}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{expense.vendor || '-'}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                      {expense.purchaseOrderNumber ? (
+                        <Link
+                          to={`/finance/purchase-orders?search=${encodeURIComponent(expense.purchaseOrderNumber)}`}
+                          className="flex items-center gap-1 text-blue-600 hover:text-blue-800"
+                        >
+                          <LinkIcon size={14} />
+                          <span>{expense.purchaseOrderNumber}</span>
+                        </Link>
+                      ) : (
+                        <span className="text-gray-400">-</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{money(expense.totalAmount)}</td>
+                    <td className="px-6 py-4 whitespace-nowrap">{getStatusBadge(expense.paymentStatus)}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                      <div className="flex gap-2">
+                        {expense.payroll ? (
+                          <span className="text-xs text-gray-400">{t('finance.expenses.managedInPayroll', 'Managed in Payroll')}</span>
+                        ) : (<>
+                        {!expense.approvedBy && (
+                          <button
+                            onClick={() => handleApprove(expense.id)}
+                            className="text-green-600 hover:text-green-900"
+                            title={t("common.buttons.approve")}
+                          >
+                            <Check size={18} />
+                          </button>
+                        )}
+                        {expense.paymentStatus === 'UNPAID' && expense.approvedBy && (
+                          <button
+                            onClick={() => { setSelectedExpense(expense); setShowPaymentModal(true); }}
+                            className="text-blue-600 hover:text-blue-900"
+                            title={t("common.buttons.recordPayment")}
+                          >
+                            <Check size={18} />
+                          </button>
+                        )}
+                        {expense.paymentStatus === 'UNPAID' && (
+                          <button
+                            onClick={() => handleDelete(expense.id)}
+                            className="text-red-600 hover:text-red-900"
+                            title={t("common.buttons.delete")}
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        )}
+                        </>)}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        {!list.error && (
+          <TablePagination
+            page={list.query.page}
+            size={list.query.size}
+            totalElements={list.total}
+            totalPages={list.totalPages}
+            onPageChange={list.setPage}
+            onSizeChange={list.setSize}
+          />
+        )}
       </div>
 
       {/* Create/Edit Modal */}
@@ -470,8 +517,8 @@ const Expenses = () => {
                   onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg"
                 >
-                  {expenseCategories.map(cat => (
-                    <option key={cat.value} value={cat.value}>{cat.label}</option>
+                  {CATEGORIES.map((category) => (
+                    <option key={category} value={category}>{t(`finance.expenses.categories.${category}`)}</option>
                   ))}
                 </select>
               </div>
@@ -627,10 +674,10 @@ const Expenses = () => {
               </button>
               <button
                 onClick={handleSave}
-                disabled={loading}
+                disabled={saving}
                 className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
               >
-                {loading ? t('finance.expenses.saving') : t('finance.expenses.createExpense')}
+                {saving ? t('finance.expenses.saving') : t('finance.expenses.createExpense')}
               </button>
             </div>
           </div>
@@ -671,10 +718,10 @@ const Expenses = () => {
               </button>
               <button
                 onClick={handleRecordPayment}
-                disabled={loading}
+                disabled={saving}
                 className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50"
               >
-                {loading ? t('finance.expenses.saving') : t('finance.expenses.confirmPayment')}
+                {saving ? t('finance.expenses.saving') : t('finance.expenses.confirmPayment')}
               </button>
             </div>
           </div>

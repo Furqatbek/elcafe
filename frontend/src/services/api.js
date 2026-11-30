@@ -590,9 +590,18 @@ export const waiterOrderAPI = {
     api.post(`/waiter/orders/${orderId}/validate-coupon`, null, { params: { couponCode } }),
 };
 
+// A filter left blank is not sent at all: "no status chosen" must reach the server as no status,
+// not as the status "". (null and undefined need no help: axios leaves those out by itself.)
+const withoutBlanks = (params) =>
+  Object.fromEntries(Object.entries(params).filter(([, value]) => value !== ''));
+
 export const financialAPI = {
   // Purchase Orders
   getPurchaseOrders: (restaurantId) => api.get('/financial/purchase-orders', { params: { restaurantId } }),
+  // One page of a restaurant's purchase orders, newest first. `query` carries page, size and any of
+  // search, status, paymentStatus, supplierId, startDate, endDate.
+  searchPurchaseOrders: (restaurantId, query = {}) =>
+    api.get('/financial/purchase-orders/search', { params: withoutBlanks({ ...query, restaurantId }) }),
   getPurchaseOrderById: (id) => api.get(`/financial/purchase-orders/${id}`),
   createPurchaseOrder: (data) => api.post('/financial/purchase-orders', data),
   approvePurchaseOrder: (id, approvedBy) => api.post(`/financial/purchase-orders/${id}/approve`, null, { params: { approvedBy } }),
@@ -606,6 +615,11 @@ export const financialAPI = {
     if (endDate) params.endDate = endDate;
     return api.get('/financial/expenses', { params });
   },
+  // One page of the expenses screen — expenses and paid salaries together, newest first — with the
+  // totals for everything that matched. `query` carries page, size and any of search, category,
+  // status, paymentMethod, approved, startDate, endDate.
+  searchExpenses: (restaurantId, query = {}) =>
+    api.get('/financial/expenses/search', { params: withoutBlanks({ ...query, restaurantId }) }),
   getExpenseById: (id) => api.get(`/financial/expenses/${id}`),
   getUnpaidExpenses: (restaurantId) => api.get('/financial/expenses/unpaid', { params: { restaurantId } }),
   createExpense: (data) => api.post('/financial/expenses', data),

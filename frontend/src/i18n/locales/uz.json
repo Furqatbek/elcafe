@@ -1296,7 +1296,18 @@
     "view": "Ko'rish",
     "yes": "Ha",
     "retry": "Qayta urinish",
-    "reload": "Yangilash"
+    "reload": "Yangilash",
+    "pagination": {
+      "range": "{{total}} dan {{from}}–{{to}} ko'rsatilmoqda",
+      "pageOf": "{{pages}} dan {{page}}-sahifa",
+      "perPage": "Sahifada {{size}} ta",
+      "rowsPerPage": "Sahifadagi qatorlar soni",
+      "label": "Sahifalar bo'yicha o'tish",
+      "first": "Birinchi sahifa",
+      "previous": "Oldingi sahifa",
+      "next": "Keyingi sahifa",
+      "last": "Oxirgi sahifa"
+    }
   },
   "shift": {
     "dashboard": {
@@ -1713,7 +1724,8 @@
       "delete": "O'chirish",
       "save": "Saqlash",
       "saving": "Saqlanmoqda...",
-      "recording": "Qayd etilmoqda..."
+      "recording": "Qayd etilmoqda...",
+      "resetFilters": "Filtrlarni tozalash"
     },
     "purchaseOrders": {
       "title": "Xarid buyurtmalari",
@@ -1776,7 +1788,10 @@
       },
       "viewDetails": "Batafsil",
       "detailsTitle": "Xarid buyurtmasi tafsilotlari",
-      "received": "Qabul qilindi"
+      "received": "Qabul qilindi",
+      "allSuppliers": "Barcha yetkazib beruvchilar",
+      "allPaymentStatuses": "Barcha to'lov holatlari",
+      "linkedExpense": "Bog'langan xarajat"
     },
     "expenses": {
       "title": "Xarajatlar",
@@ -1864,7 +1879,14 @@
         "PARTIALLY_PAID": "Qisman to'langan"
       },
       "managedInPayroll": "Ish haqi bo'limida boshqariladi",
-      "saving": "Saqlanmoqda..."
+      "saving": "Saqlanmoqda...",
+      "allPaymentMethods": "Barcha to'lov usullari",
+      "approval": {
+        "all": "Barcha tasdiq holatlari",
+        "awaiting": "Tasdiq kutilmoqda",
+        "approved": "Tasdiqlangan"
+      },
+      "linkedPO": "Xarid buyurtmasi"
     },
     "reports": {
       "title": "Moliyaviy hisobotlar",

@@ -533,7 +533,18 @@
       "viewHistory": "View history"
     },
     "retry": "Try again",
-    "reload": "Reload"
+    "reload": "Reload",
+    "pagination": {
+      "range": "Showing {{from}}–{{to}} of {{total}}",
+      "pageOf": "Page {{page}} of {{pages}}",
+      "perPage": "{{size}} per page",
+      "rowsPerPage": "Rows per page",
+      "label": "Pagination",
+      "first": "First page",
+      "previous": "Previous page",
+      "next": "Next page",
+      "last": "Last page"
+    }
   },
   "shift": {
     "dashboard": {
@@ -1713,7 +1724,8 @@
       "delete": "Delete",
       "save": "Save",
       "saving": "Saving...",
-      "recording": "Recording..."
+      "recording": "Recording...",
+      "resetFilters": "Reset Filters"
     },
     "purchaseOrders": {
       "title": "Purchase Orders",
@@ -1776,7 +1788,10 @@
       },
       "viewDetails": "View Details",
       "detailsTitle": "Purchase Order Details",
-      "received": "Received"
+      "received": "Received",
+      "allSuppliers": "All Suppliers",
+      "allPaymentStatuses": "All Payment Statuses",
+      "linkedExpense": "Linked Expense"
     },
     "expenses": {
       "title": "Expenses",
@@ -1864,7 +1879,14 @@
         "PARTIALLY_PAID": "Partially paid"
       },
       "managedInPayroll": "Managed in Payroll",
-      "saving": "Saving..."
+      "saving": "Saving...",
+      "allPaymentMethods": "All Payment Methods",
+      "approval": {
+        "all": "All Approval Statuses",
+        "awaiting": "Awaiting Approval",
+        "approved": "Approved"
+      },
+      "linkedPO": "Linked PO"
     },
     "reports": {
       "title": "Financial Reports",

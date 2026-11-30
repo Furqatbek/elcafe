@@ -1296,7 +1296,18 @@
     "view": "Просмотр",
     "yes": "Да",
     "retry": "Повторить",
-    "reload": "Обновить"
+    "reload": "Обновить",
+    "pagination": {
+      "range": "Показано {{from}}–{{to}} из {{total}}",
+      "pageOf": "Страница {{page}} из {{pages}}",
+      "perPage": "{{size}} на странице",
+      "rowsPerPage": "Строк на странице",
+      "label": "Переход по страницам",
+      "first": "Первая страница",
+      "previous": "Предыдущая страница",
+      "next": "Следующая страница",
+      "last": "Последняя страница"
+    }
   },
   "shift": {
     "dashboard": {
@@ -1713,7 +1724,8 @@
       "delete": "Удалить",
       "save": "Сохранить",
       "saving": "Сохранение...",
-      "recording": "Запись..."
+      "recording": "Запись...",
+      "resetFilters": "Сбросить фильтры"
     },
     "purchaseOrders": {
       "title": "Заказы на закупку",
@@ -1776,7 +1788,10 @@
       },
       "viewDetails": "Подробнее",
       "detailsTitle": "Детали заказа на закупку",
-      "received": "Получено"
+      "received": "Получено",
+      "allSuppliers": "Все поставщики",
+      "allPaymentStatuses": "Все статусы оплаты",
+      "linkedExpense": "Связанный расход"
     },
     "expenses": {
       "title": "Расходы",
@@ -1864,7 +1879,14 @@
         "PARTIALLY_PAID": "Частично оплачено"
       },
       "managedInPayroll": "Управляется в Зарплата",
-      "saving": "Сохранение..."
+      "saving": "Сохранение...",
+      "allPaymentMethods": "Все способы оплаты",
+      "approval": {
+        "all": "Все статусы утверждения",
+        "awaiting": "Ожидает утверждения",
+        "approved": "Утверждён"
+      },
+      "linkedPO": "Заказ на закупку"
     },
     "reports": {
       "title": "Финансовые отчеты",
