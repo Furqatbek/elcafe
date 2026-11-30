@@ -96,13 +96,34 @@ public class PricingStrategyService {
                 .filter(found -> restaurantId.equals(found.getCategory().getRestaurant().getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + productId));
 
-        // Get sales data
-        List<Order> orders = getCompletedOrders(restaurantId, startDate, endDate);
-        Map<Long, Long> salesByProduct = calculateSalesByProduct(orders);
-        Map<Long, BigDecimal> revenueByProduct = calculateRevenueByProduct(orders);
+        return profitabilityOf(product, periodSales(restaurantId, startDate, endDate), startDate, endDate);
+    }
 
-        long unitsSold = salesByProduct.getOrDefault(productId, 0L);
-        BigDecimal revenue = revenueByProduct.getOrDefault(productId, BigDecimal.ZERO);
+    /**
+     * What every product's figures are measured against: what sold in the period, and the menu's
+     * averages. The same for every product of a restaurant, so it is read once per request — the
+     * list used to read it once per product, which meant every order of the period, and the whole
+     * menu, again for each line of the table.
+     */
+    private record PeriodSales(Map<Long, Long> unitsByProduct, Map<Long, BigDecimal> revenueByProduct,
+                               BigDecimal averagePopularity, BigDecimal averageMargin) {
+    }
+
+    private PeriodSales periodSales(Long restaurantId, LocalDate startDate, LocalDate endDate) {
+        List<Order> orders = getCompletedOrders(restaurantId, startDate, endDate);
+        Map<Long, Long> unitsByProduct = calculateSalesByProduct(orders);
+        return new PeriodSales(
+                unitsByProduct,
+                calculateRevenueByProduct(orders),
+                calculateAveragePopularity(unitsByProduct),
+                calculateAverageMarginPercentage(restaurantId));
+    }
+
+    private ProductProfitabilityDTO profitabilityOf(Product product, PeriodSales sales,
+                                                    LocalDate startDate, LocalDate endDate) {
+        Long productId = product.getId();
+        long unitsSold = sales.unitsByProduct().getOrDefault(productId, 0L);
+        BigDecimal revenue = sales.revenueByProduct().getOrDefault(productId, BigDecimal.ZERO);
 
         // Calculate costs
         BigDecimal sellingPrice = product.getPrice();
@@ -122,10 +143,8 @@ public class PricingStrategyService {
         BigDecimal salesVelocity = BigDecimal.valueOf(unitsSold).divide(BigDecimal.valueOf(daysBetween), 2, RoundingMode.HALF_UP);
 
         // Determine menu engineering class
-        BigDecimal avgPopularity = calculateAveragePopularity(salesByProduct);
-        BigDecimal avgMargin = calculateAverageMarginPercentage(restaurantId);
-
-        MenuEngineeringClass menuClass = classifyMenuItem(grossMarginPercentage, avgMargin, unitsSold, avgPopularity.longValue());
+        MenuEngineeringClass menuClass = classifyMenuItem(
+                grossMarginPercentage, sales.averageMargin(), unitsSold, sales.averagePopularity().longValue());
         ProfitabilityStatus status = determineProfitabilityStatus(grossMarginPercentage);
 
         // Generate recommendation
@@ -162,9 +181,10 @@ public class PricingStrategyService {
     @Transactional(readOnly = true)
     public List<ProductProfitabilityDTO> getAllProductsProfitability(Long restaurantId, LocalDate startDate, LocalDate endDate) {
         List<Product> products = productRepository.findByRestaurant_Id(restaurantId);
+        PeriodSales sales = periodSales(restaurantId, startDate, endDate);
 
         return products.stream()
-                .map(product -> getProductProfitability(restaurantId, product.getId(), startDate, endDate))
+                .map(product -> profitabilityOf(product, sales, startDate, endDate))
                 .sorted(Comparator.comparing(ProductProfitabilityDTO::getTotalProfit).reversed())
                 .collect(Collectors.toList());
     }

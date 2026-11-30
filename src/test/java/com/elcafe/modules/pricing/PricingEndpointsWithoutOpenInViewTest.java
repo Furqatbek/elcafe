@@ -20,6 +20,9 @@ import com.elcafe.modules.restaurant.entity.Restaurant;
 import com.elcafe.modules.restaurant.repository.RestaurantRepository;
 import com.elcafe.security.JwtUtil;
 import com.elcafe.security.UserPrincipal;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,6 +40,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -78,6 +82,7 @@ class PricingEndpointsWithoutOpenInViewTest {
     @Autowired private ProductRepository productRepository;
     @Autowired private IngredientRepository ingredientRepository;
     @Autowired private OrderRepository orderRepository;
+    @Autowired private EntityManagerFactory entityManagerFactory;
     @Autowired private JwtUtil jwtUtil;
     @Autowired private PasswordEncoder passwordEncoder;
 
@@ -225,6 +230,49 @@ class PricingEndpointsWithoutOpenInViewTest {
                 // + 10 for having sold at all.
                 .andExpect(jsonPath("$.data[?(@.productName=='Plov')].confidenceScore").value(95))
                 .andExpect(jsonPath("$.data[?(@.productName=='Tea')].confidenceScore").value(80));
+    }
+
+    @Test
+    @DisplayName("a longer menu does not mean reading the period's orders again for every product on it")
+    void profitabilityListDoesNotQueryPerProduct() throws Exception {
+        // Its own venue, so the menu can grow without disturbing the figures asserted above.
+        Restaurant venue = restaurantRepository.save(
+                Restaurant.builder().name("Long Menu").address("2 Test St").active(true).build());
+        String token = adminOf(venue, "long.menu@test.com");
+        Category sides = categoryRepository.save(Category.builder().restaurant(venue).name("Sides").build());
+        addProducts(sides, "Starter", 5);
+
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean wasEnabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long withFive = statementsForTheList(statistics, venue, token);
+            addProducts(sides, "Side", 30);
+            long withThirtyFive = statementsForTheList(statistics, venue, token);
+
+            // The list used to read every order of the period, and the whole menu, once per product:
+            // thirty more products cost about a hundred and fifty more queries. What may still grow
+            // is the loading of the new products' own rows, in batches.
+            assertThat(withThirtyFive - withFive)
+                    .as("extra queries for 30 more products (%d with 5, %d with 35)", withFive, withThirtyFive)
+                    .isLessThan(10);
+        } finally {
+            statistics.setStatisticsEnabled(wasEnabled);
+        }
+    }
+
+    private void addProducts(Category category, String name, int count) {
+        for (int i = 0; i < count; i++) {
+            productRepository.save(Product.builder().category(category).name(name + " " + i)
+                    .price(new BigDecimal("10000")).costPrice(new BigDecimal("6000")).build());
+        }
+    }
+
+    private long statementsForTheList(Statistics statistics, Restaurant venue, String token) throws Exception {
+        statistics.clear();
+        mvc.perform(get(PRICING + "/profitability/" + venue.getId()).header("Authorization", token))
+                .andExpect(status().isOk());
+        return statistics.getPrepareStatementCount();
     }
 
     @Test
