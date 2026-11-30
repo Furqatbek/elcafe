@@ -117,7 +117,7 @@ public class PricingController {
         }
 
         ProductProfitabilityDTO profitability = pricingStrategyService.getProductProfitability(
-                productId, startDate, endDate
+                restaurantId, productId, startDate, endDate
         );
 
         return ResponseEntity.ok(ApiResponse.success("Product profitability retrieved successfully", profitability));

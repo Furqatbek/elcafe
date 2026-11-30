@@ -20,6 +20,7 @@ import com.elcafe.modules.pricing.enums.RecommendationType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -31,6 +32,11 @@ import java.util.stream.Collectors;
 /**
  * Service for pricing strategy calculations and recommendations.
  * Uses shift-based time ranges for consistent reporting across midnight-crossing shifts.
+ *
+ * <p>The reads here are transactional for the sake of what they walk, not what they query: a
+ * product's category and its recipe are loaded lazily, and with open-in-view off there is no session
+ * to load them with once the repository call has returned. Without a transaction the profitability
+ * list and the analytics summary failed for any restaurant with a product on its menu.
  */
 @Slf4j
 @Service
@@ -76,13 +82,19 @@ public class PricingStrategyService {
     }
 
     /**
-     * Get comprehensive profitability analysis for a product
+     * Get comprehensive profitability analysis for one of a restaurant's products.
+     *
+     * <p>The restaurant is part of the question. The caller has been cleared for that restaurant and
+     * no other, while a product id on its own would be answered for whichever restaurant owns the
+     * product — its cost, its margin and its sales. Products are not covered by the tenant filter, so
+     * nothing else stands in the way. Another restaurant's product is reported as not found.
      */
-    public ProductProfitabilityDTO getProductProfitability(Long productId, LocalDate startDate, LocalDate endDate) {
+    @Transactional(readOnly = true)
+    public ProductProfitabilityDTO getProductProfitability(Long restaurantId, Long productId,
+                                                           LocalDate startDate, LocalDate endDate) {
         Product product = productRepository.findById(productId)
+                .filter(found -> restaurantId.equals(found.getCategory().getRestaurant().getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + productId));
-
-        Long restaurantId = product.getCategory().getRestaurant().getId();
 
         // Get sales data
         List<Order> orders = getCompletedOrders(restaurantId, startDate, endDate);
@@ -147,11 +159,12 @@ public class PricingStrategyService {
     /**
      * Get all products profitability for a restaurant
      */
+    @Transactional(readOnly = true)
     public List<ProductProfitabilityDTO> getAllProductsProfitability(Long restaurantId, LocalDate startDate, LocalDate endDate) {
         List<Product> products = productRepository.findByRestaurant_Id(restaurantId);
 
         return products.stream()
-                .map(product -> getProductProfitability(product.getId(), startDate, endDate))
+                .map(product -> getProductProfitability(restaurantId, product.getId(), startDate, endDate))
                 .sorted(Comparator.comparing(ProductProfitabilityDTO::getTotalProfit).reversed())
                 .collect(Collectors.toList());
     }
@@ -159,6 +172,7 @@ public class PricingStrategyService {
     /**
      * Generate pricing recommendations for all products
      */
+    @Transactional(readOnly = true)
     public List<PricingRecommendationDTO> generatePricingRecommendations(Long restaurantId, BigDecimal targetMargin) {
         if (targetMargin == null) {
             targetMargin = DEFAULT_TARGET_MARGIN;
@@ -257,6 +271,7 @@ public class PricingStrategyService {
     /**
      * Get pricing analytics summary for a restaurant
      */
+    @Transactional(readOnly = true)
     public PricingAnalyticsDTO getPricingAnalytics(Long restaurantId, LocalDate startDate, LocalDate endDate, BigDecimal targetMargin) {
         if (targetMargin == null) {
             targetMargin = DEFAULT_TARGET_MARGIN;
